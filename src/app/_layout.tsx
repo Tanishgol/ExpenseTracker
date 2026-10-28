@@ -1,18 +1,55 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
-import * as SplashScreen from 'expo-splash-screen';
-import { useColorScheme } from 'react-native';
+import { DarkTheme, DefaultTheme, ThemeProvider } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import * as SplashScreen from "expo-splash-screen";
+import { View } from "react-native";
 
-import { AnimatedSplashOverlay } from '@/components/animated-icon';
-import AppTabs from '@/components/app-tabs';
+import { AnimatedSplashOverlay } from "@/components/animated-icon";
+import AppTabs from "@/components/app-tabs";
+import {
+  ThemePreferenceProvider,
+  useAppColors,
+  useThemePreference,
+} from "@/hooks/theme-preference";
 
 SplashScreen.preventAutoHideAsync();
 
-export default function TabLayout() {
-  const colorScheme = useColorScheme();
+export const unstable_settings = {
+  initialRouteName: "dashboard",
+};
+
+function AppShell() {
+  const { scheme } = useThemePreference();
+  const colors = useAppColors();
+
+  const navTheme = scheme === "dark" ? DarkTheme : DefaultTheme;
+
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <AnimatedSplashOverlay />
-      <AppTabs />
+    <ThemeProvider
+      value={{
+        ...navTheme,
+        colors: {
+          ...navTheme.colors,
+          background: colors.bgApp,
+          card: colors.bgCard,
+          text: colors.text,
+          border: colors.grid,
+          primary: colors.green,
+        },
+      }}
+    >
+      <StatusBar style={scheme === "dark" ? "light" : "dark"} />
+      <View style={{ flex: 1, backgroundColor: colors.bgApp }}>
+        <AnimatedSplashOverlay />
+        <AppTabs />
+      </View>
     </ThemeProvider>
+  );
+}
+
+export default function TabLayout() {
+  return (
+    <ThemePreferenceProvider>
+      <AppShell />
+    </ThemePreferenceProvider>
   );
 }

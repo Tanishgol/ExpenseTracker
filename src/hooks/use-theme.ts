@@ -1,14 +1,13 @@
-/**
- * Learn more about light and dark modes:
- * https://docs.expo.dev/guides/color-schemes/
- */
-
-import { Colors } from '@/constants/theme';
-import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useAppColors } from "@/hooks/theme-preference";
 
 export function useTheme() {
-  const scheme = useColorScheme();
-  const theme = scheme === 'dark' ? 'dark' : 'light';
+  const colors = useAppColors();
 
-  return Colors[theme];
+  return {
+    text: colors.text,
+    background: colors.bgApp,
+    backgroundElement: colors.bgCard,
+    backgroundSelected: colors.bgCardHover,
+    textSecondary: colors.muted,
+  };
 }

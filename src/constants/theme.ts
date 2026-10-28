@@ -1,40 +1,131 @@
-/**
- * Below are the colors that are used in the app. The colors are defined in the light and dark mode.
- * There are many other ways to style your app. For example, [Nativewind](https://www.nativewind.dev/), [Tamagui](https://tamagui.dev/), [unistyles](https://unistyl.es/), etc.
- */
 
 import '@/global.css';
-
 import { Platform } from 'react-native';
 
-export const Colors = {
-  light: {
-    text: '#000000',
-    background: '#ffffff',
-    backgroundElement: '#F0F0F3',
-    backgroundSelected: '#E0E1E6',
-    textSecondary: '#60646C',
-  },
+/**
+ * App theme colors
+ */
+export const AppColors = {
+  bgApp: '#0a0a0a',
+  bgCard: '#171717',
+  bgCardHover: '#1f1f1f',
+  bgInner: '#111111',
+  track: '#2a2a2a',
+  grid: '#2a2a2a',
+  text: '#ffffff',
+  muted: '#9ca3af',
+  green: '#22c55e',
+  blue: '#60a5fa',
+  purple: '#8b5cf6',
+  red: '#ef4444',
+  amber: '#f59e0b',
+  orange: '#f97316',
+} as const;
+
+export const AppPalettes = {
   dark: {
-    text: '#ffffff',
-    background: '#000000',
-    backgroundElement: '#212225',
-    backgroundSelected: '#2E3135',
-    textSecondary: '#B0B4BA',
+    ...AppColors,
+    onAccent: '#ffffff',
+    incomeTint: 'rgba(34, 197, 94, 0.12)',
+    overlay: 'rgba(0, 0, 0, 0.45)',
+  },
+  light: {
+    bgApp: '#f3f4f6',
+    bgCard: '#ffffff',
+    bgCardHover: '#eef2f7',
+    bgInner: '#f8fafc',
+    track: '#e5e7eb',
+    grid: '#e5e7eb',
+    text: '#111827',
+    muted: '#6b7280',
+    green: '#16a34a',
+    blue: '#2563eb',
+    purple: '#7c3aed',
+    red: '#dc2626',
+    amber: '#d97706',
+    orange: '#ea580c',
+    onAccent: '#ffffff',
+    incomeTint: 'rgba(22, 163, 74, 0.12)',
+    overlay: 'rgba(15, 23, 42, 0.35)',
   },
 } as const;
 
-export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
+export type AppPalette = (typeof AppPalettes)[keyof typeof AppPalettes];
 
+/**
+ * Light and dark theme colors
+ */
+export const Colors = {
+  light: {
+    text: AppPalettes.light.text,
+    background: AppPalettes.light.bgApp,
+    backgroundElement: AppPalettes.light.bgCard,
+    backgroundSelected: AppPalettes.light.bgCardHover,
+    textSecondary: AppPalettes.light.muted,
+  },
+  dark: {
+    text: AppPalettes.dark.text,
+    background: AppPalettes.dark.bgApp,
+    backgroundElement: AppPalettes.dark.bgCard,
+    backgroundSelected: AppPalettes.dark.bgCardHover,
+    textSecondary: AppPalettes.dark.muted,
+  },
+} as const;
+
+export type ThemeColor = keyof typeof Colors.light &
+  keyof typeof Colors.dark;
+
+/**
+ * Border radius values
+ */
+export const AppRadius = {
+  app: 22,
+  card: 12,
+  pill: 999,
+} as const;
+
+/**
+ * App spacing
+ */
+export const AppSpacing = {
+  s1: 6,
+  s2: 11,
+  s3: 12,
+  s4: 23,
+} as const;
+
+/**
+ * General layout spacing
+ */
+export const Spacing = {
+  half: 2,
+  one: 4,
+  two: 8,
+  three: 16,
+  four: 24,
+  five: 32,
+  six: 64,
+} as const;
+
+/**
+ * Font sizes
+ */
+export const AppFont = {
+  label: 14,
+  labelSmall: 12,
+  title: 16,
+  total: 34,
+  stat: 18,
+} as const;
+
+/**
+ * Platform-specific fonts
+ */
 export const Fonts = Platform.select({
   ios: {
-    /** iOS `UIFontDescriptorSystemDesignDefault` */
     sans: 'system-ui',
-    /** iOS `UIFontDescriptorSystemDesignSerif` */
     serif: 'ui-serif',
-    /** iOS `UIFontDescriptorSystemDesignRounded` */
     rounded: 'ui-rounded',
-    /** iOS `UIFontDescriptorSystemDesignMonospaced` */
     mono: 'ui-monospace',
   },
   default: {
@@ -51,15 +142,67 @@ export const Fonts = Platform.select({
   },
 });
 
-export const Spacing = {
-  half: 2,
-  one: 4,
-  two: 8,
-  three: 16,
-  four: 24,
-  five: 32,
-  six: 64,
-} as const;
+/**
+ * Platform-specific bottom tab inset
+ */
+export const BottomTabInset =
+  Platform.select({
+    ios: 64,
+    android: 88,
+    web: 80,
+  }) ?? 0;
 
-export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;
+/**
+ * Maximum content width
+ */
 export const MaxContentWidth = 800;
+
+/**
+ * Budget progress color:
+ * Green -> Amber -> Red as spending approaches the limit.
+ */
+export function getBudgetColor(percentage: number): string {
+  const clamped = Math.min(Math.max(percentage, 0), 100);
+  const hue = 120 - clamped * 1.2;
+
+  return `hsl(${hue}, 80%, 50%)`;
+}
+
+/**
+ * Category-specific colors
+ */
+const CATEGORY_TONES: Record<string, keyof AppPalette> = {
+  Food: "green",
+  Shopping: "purple",
+  Transportation: "amber",
+  Utilities: "blue",
+  Entertainment: "purple",
+  Housing: "orange",
+  Education: "green",
+  "Personal Care": "purple",
+  Healthcare: "red",
+  Income: "green",
+  Other: "muted",
+};
+
+export function getCategoryColor(
+  category: string,
+  colors: AppPalette,
+): string {
+  const tone = CATEGORY_TONES[category];
+  return tone ? String(colors[tone]) : colors.muted;
+}
+
+export const CategoryColors: Record<string, string> = Object.fromEntries(
+  Object.entries(CATEGORY_TONES).map(([name, tone]) => [
+    name,
+    AppPalettes.dark[tone],
+  ]),
+);
+
+export function formatINR(amount: number): string {
+  const formatted = Math.abs(amount).toLocaleString('en-IN', {
+    maximumFractionDigits: 0,
+  });
+  return `₹${formatted}`;
+}
