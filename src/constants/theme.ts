@@ -27,6 +27,7 @@ export const AppPalettes = {
     ...AppColors,
     onAccent: '#ffffff',
     incomeTint: 'rgba(34, 197, 94, 0.12)',
+    redTint: 'rgba(239, 68, 68, 0.12)',
     overlay: 'rgba(0, 0, 0, 0.45)',
   },
   light: {
@@ -46,6 +47,7 @@ export const AppPalettes = {
     orange: '#ea580c',
     onAccent: '#ffffff',
     incomeTint: 'rgba(22, 163, 74, 0.12)',
+    redTint: 'rgba(220, 38, 38, 0.12)',
     overlay: 'rgba(15, 23, 42, 0.35)',
   },
 } as const;

@@ -1,16 +1,3 @@
-import { useMemo, useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { router } from "expo-router";
 import { ThemedText } from "@/components/themed-text";
 import { AppCard } from "@/components/ui/AppCard";
 import { DatePickerField } from "@/components/ui/DatePickerField";
@@ -25,19 +12,48 @@ import {
 import { useAppColors } from "@/hooks/theme-preference";
 import { isValidISODate, todayISO } from "@/lib/dates";
 import { useTransactions } from "@/store/transactions";
+import { router, type Href } from "expo-router";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentRef,
+} from "react";
+import {
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+  TouchableOpacity,
+  View,
+  type LayoutChangeEvent,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 type FormErrors = {
   title?: string;
-  type?: string;
   category?: string;
   amount?: string;
   date?: string;
 };
 
+type Notice = { kind: "success" | "error"; text: string };
+
 const TYPE_OPTIONS = ["Expense", "Income"] as const;
+type TypeLabel = (typeof TYPE_OPTIONS)[number];
+
+const TITLE_MAX = 60;
+const AMOUNT_MAX = 10;
+const DESCRIPTION_MAX = 200;
+const REDIRECT_DELAY_MS = 650;
+const FOCUS_SCROLL_DELAY_MS = 120;
+const FOCUS_SCROLL_OFFSET = 16;
 
 function sanitizeAmount(value: string): string {
-  const cleaned = value.replace(/[^\d.]/g, "");
+  const cleaned = value.replace(/,/g, ".").replace(/[^\d.]/g, "");
   const [whole, ...rest] = cleaned.split(".");
   if (rest.length === 0) return whole;
   return `${whole}.${rest.join("").slice(0, 2)}`;
@@ -53,47 +69,87 @@ function parseAmount(value: string): number | null {
 export default function AddTransactionScreen() {
   const colors = useAppColors();
   const { addTransaction } = useTransactions();
+
   const [title, setTitle] = useState("");
-  const [typeLabel, setTypeLabel] = useState<(typeof TYPE_OPTIONS)[number] | "">(
-    "Expense",
-  );
+  const [typeLabel, setTypeLabel] = useState<TypeLabel>("Expense");
   const [category, setCategory] = useState("");
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(todayISO());
   const [description, setDescription] = useState("");
   const [errors, setErrors] = useState<FormErrors>({});
   const [saving, setSaving] = useState(false);
-  const [notice, setNotice] = useState<{
-    kind: "success" | "error";
-    text: string;
-  } | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
 
-  const type: TransactionType | "" =
-    typeLabel === "Income"
-      ? "income"
-      : typeLabel === "Expense"
-        ? "expense"
-        : "";
-  const categoryOptions = useMemo(
-    () => (type ? categoriesForType(type) : []),
-    [type],
-  );
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const amountRef = useRef<TextInput>(null);
+  const redirectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Positions used to scroll a field into view when it gets focus.
+  const cardY = useRef(0);
+  const fieldY = useRef<Record<string, number>>({});
+
+  const type: TransactionType = typeLabel === "Income" ? "income" : "expense";
+  const categoryOptions = useMemo(() => categoriesForType(type), [type]);
+
+  // Clear pending timers if the screen unmounts first.
+  useEffect(() => {
+    return () => {
+      if (redirectTimer.current) clearTimeout(redirectTimer.current);
+      if (focusTimer.current) clearTimeout(focusTimer.current);
+    };
+  }, []);
+
+  // Scroll to the banner once it has rendered (it sits just above the buttons).
+  useEffect(() => {
+    if (notice?.kind === "error") {
+      scrollRef.current?.scrollToEnd({ animated: true });
+    }
+  }, [notice]);
+
+  const trackField = (key: string) => (e: LayoutChangeEvent) => {
+    fieldY.current[key] = e.nativeEvent.layout.y;
+  };
+
+  // Wait briefly so the keyboard has finished opening before scrolling.
+  const scrollToField = (key: string) => {
+    if (focusTimer.current) clearTimeout(focusTimer.current);
+    focusTimer.current = setTimeout(() => {
+      const y = cardY.current + (fieldY.current[key] ?? 0);
+      scrollRef.current?.scrollTo({
+        y: Math.max(0, y - FOCUS_SCROLL_OFFSET),
+        animated: true,
+      });
+    }, FOCUS_SCROLL_DELAY_MS);
+  };
+
+  // Called on any edit: drop the banner and that field's error.
+  const touch = (...fields: (keyof FormErrors)[]) => {
+    setNotice((n) => (n ? null : n));
+    if (fields.length === 0) return;
+    setErrors((prev) => {
+      if (!fields.some((f) => prev[f])) return prev;
+      const next = { ...prev };
+      fields.forEach((f) => delete next[f]);
+      return next;
+    });
+  };
 
   const goBack = () => {
     if (router.canGoBack()) {
       router.back();
       return;
     }
-    router.replace("/transaction");
+    router.replace("/transaction" as Href);
   };
 
   const validate = (): FormErrors => {
     const next: FormErrors = {};
     if (!title.trim()) next.title = "Please enter a transaction title.";
-    if (!type) next.type = "Please choose Expense or Income.";
     if (!category) next.category = "Please select a category.";
-    const parsed = parseAmount(amount);
-    if (parsed == null) next.amount = "Enter an amount greater than zero.";
+    if (parseAmount(amount) == null) {
+      next.amount = "Enter an amount greater than zero.";
+    }
     if (!isValidISODate(date)) next.date = "Please choose a valid date.";
     return next;
   };
@@ -111,7 +167,7 @@ export default function AddTransactionScreen() {
     }
 
     const parsed = parseAmount(amount);
-    if (!type || parsed == null) return;
+    if (parsed == null) return;
 
     setSaving(true);
     setNotice(null);
@@ -124,12 +180,10 @@ export default function AddTransactionScreen() {
         date,
         description: description.trim(),
       });
-      setNotice({
-        kind: "success",
-        text: "Transaction added successfully.",
-      });
-      setTimeout(goBack, 650);
-    } catch {
+      setNotice({ kind: "success", text: "Transaction added successfully." });
+      redirectTimer.current = setTimeout(goBack, REDIRECT_DELAY_MS);
+    } catch (error) {
+      console.error("Failed to save transaction", error);
       setNotice({
         kind: "error",
         text: "Could not save this transaction. Please try again.",
@@ -143,9 +197,10 @@ export default function AddTransactionScreen() {
       <SafeAreaView edges={["left", "right"]} style={styles.safeArea}>
         <KeyboardAvoidingView
           style={styles.flex}
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
         >
           <ScrollView
+            ref={scrollRef}
             contentContainerStyle={styles.content}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
@@ -159,15 +214,178 @@ export default function AddTransactionScreen() {
               </ThemedText>
             </View>
 
+            <View onLayout={(e) => (cardY.current = e.nativeEvent.layout.y)}>
+              <AppCard style={styles.formCard}>
+                <View onLayout={trackField("title")}>
+                  <FormField label="Title" required error={errors.title}>
+                    <TextInput
+                      value={title}
+                      onChangeText={(value) => {
+                        setTitle(value);
+                        touch("title");
+                      }}
+                      onFocus={() => scrollToField("title")}
+                      placeholder="Enter transaction title"
+                      placeholderTextColor={colors.muted}
+                      maxLength={TITLE_MAX}
+                      returnKeyType="next"
+                      onSubmitEditing={() => amountRef.current?.focus()}
+                      accessibilityLabel="Title"
+                      style={[
+                        styles.input,
+                        {
+                          color: colors.text,
+                          backgroundColor: colors.bgInner,
+                          borderColor: errors.title ? colors.red : colors.grid,
+                        },
+                      ]}
+                    />
+                  </FormField>
+                </View>
+
+                <FormField label="Transaction Type" required>
+                  <View style={styles.typeRow}>
+                    {TYPE_OPTIONS.map((option) => {
+                      const selected = typeLabel === option;
+                      const isIncome = option === "Income";
+                      const accent = isIncome ? colors.green : colors.red;
+                      return (
+                        <Pressable
+                          key={option}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected }}
+                          onPress={() => {
+                            setTypeLabel(option);
+                            setCategory("");
+                            touch("category");
+                          }}
+                          style={[
+                            styles.typeChip,
+                            {
+                              borderColor: selected ? accent : colors.grid,
+                              backgroundColor: selected
+                                ? isIncome
+                                  ? colors.incomeTint
+                                  : colors.redTint
+                                : colors.bgInner,
+                            },
+                          ]}
+                        >
+                          <ThemedText
+                            style={{
+                              color: selected ? accent : colors.muted,
+                              fontWeight: "700",
+                            }}
+                          >
+                            {option}
+                          </ThemedText>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </FormField>
+
+                <FormField label="Category" required error={errors.category}>
+                  <SelectMenu
+                    value={category}
+                    placeholder="Select a category"
+                    options={categoryOptions}
+                    onChange={(value) => {
+                      setCategory(value);
+                      touch("category");
+                    }}
+                    accessibilityLabel="Category"
+                  />
+                </FormField>
+
+                <View onLayout={trackField("amount")}>
+                  <FormField label="Amount" required error={errors.amount}>
+                    <View
+                      style={[
+                        styles.amountWrap,
+                        {
+                          backgroundColor: colors.bgInner,
+                          borderColor: errors.amount ? colors.red : colors.grid,
+                        },
+                      ]}
+                    >
+                      <ThemedText
+                        style={[styles.currency, { color: colors.muted }]}
+                      >
+                        {APP_CURRENCY.symbol}
+                      </ThemedText>
+                      <TextInput
+                        ref={amountRef}
+                        value={amount}
+                        onChangeText={(value) => {
+                          setAmount(sanitizeAmount(value));
+                          touch("amount");
+                        }}
+                        onFocus={() => scrollToField("amount")}
+                        placeholder="Enter amount"
+                        placeholderTextColor={colors.muted}
+                        keyboardType="decimal-pad"
+                        inputMode="decimal"
+                        maxLength={AMOUNT_MAX}
+                        returnKeyType="done"
+                        accessibilityLabel="Amount"
+                        style={[styles.amountInput, { color: colors.text }]}
+                      />
+                    </View>
+                  </FormField>
+                </View>
+
+                <FormField label="Date" required error={errors.date}>
+                  <DatePickerField
+                    value={date}
+                    onChange={(next) => {
+                      setDate(next);
+                      touch("date");
+                    }}
+                  />
+                </FormField>
+
+                <View onLayout={trackField("description")}>
+                  <FormField label="Description">
+                    <TextInput
+                      value={description}
+                      onChangeText={(value) => {
+                        setDescription(value);
+                        touch();
+                      }}
+                      onFocus={() => scrollToField("description")}
+                      placeholder="Add a description (optional)"
+                      placeholderTextColor={colors.muted}
+                      maxLength={DESCRIPTION_MAX}
+                      multiline
+                      textAlignVertical="top"
+                      accessibilityLabel="Description"
+                      style={[
+                        styles.input,
+                        styles.textarea,
+                        {
+                          color: colors.text,
+                          backgroundColor: colors.bgInner,
+                          borderColor: colors.grid,
+                        },
+                      ]}
+                    />
+                  </FormField>
+                </View>
+              </AppCard>
+            </View>
+
             {notice ? (
               <View
+                accessibilityRole="alert"
+                accessibilityLiveRegion="polite"
                 style={[
                   styles.notice,
                   {
                     backgroundColor:
                       notice.kind === "success"
                         ? colors.incomeTint
-                        : `${colors.red}22`,
+                        : colors.redTint,
                     borderColor:
                       notice.kind === "success" ? colors.green : colors.red,
                   },
@@ -183,153 +401,6 @@ export default function AddTransactionScreen() {
                 </ThemedText>
               </View>
             ) : null}
-
-            <AppCard style={styles.formCard}>
-              <FormField label="Title" required error={errors.title}>
-                <TextInput
-                  value={title}
-                  onChangeText={(value) => {
-                    setTitle(value);
-                    if (errors.title) setErrors((e) => ({ ...e, title: undefined }));
-                  }}
-                  placeholder="Enter transaction title"
-                  placeholderTextColor={colors.muted}
-                  style={[
-                    styles.input,
-                    {
-                      color: colors.text,
-                      backgroundColor: colors.bgInner,
-                      borderColor: errors.title ? colors.red : colors.grid,
-                    },
-                  ]}
-                />
-              </FormField>
-
-              <FormField
-                label="Transaction Type"
-                required
-                error={errors.type}
-              >
-                <View style={styles.typeRow}>
-                  {TYPE_OPTIONS.map((option) => {
-                    const selected = typeLabel === option;
-                    const accent =
-                      option === "Income" ? colors.green : colors.red;
-                    return (
-                      <Pressable
-                        key={option}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected }}
-                        onPress={() => {
-                          setTypeLabel(option);
-                          setCategory("");
-                          setErrors((e) => ({
-                            ...e,
-                            type: undefined,
-                            category: undefined,
-                          }));
-                        }}
-                        style={[
-                          styles.typeChip,
-                          {
-                            borderColor: selected ? accent : colors.grid,
-                            backgroundColor: selected
-                              ? `${accent}22`
-                              : colors.bgInner,
-                          },
-                        ]}
-                      >
-                        <ThemedText
-                          style={{
-                            color: selected ? accent : colors.muted,
-                            fontWeight: "700",
-                          }}
-                        >
-                          {option}
-                        </ThemedText>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </FormField>
-
-              <FormField label="Category" required error={errors.category}>
-                <SelectMenu
-                  value={category}
-                  placeholder={
-                    type
-                      ? "Select a category"
-                      : "Choose a transaction type first"
-                  }
-                  options={categoryOptions}
-                  onChange={(value) => {
-                    setCategory(value);
-                    setErrors((e) => ({ ...e, category: undefined }));
-                  }}
-                  accessibilityLabel="Category"
-                />
-              </FormField>
-
-              <FormField label="Amount" required error={errors.amount}>
-                <View
-                  style={[
-                    styles.amountWrap,
-                    {
-                      backgroundColor: colors.bgInner,
-                      borderColor: errors.amount ? colors.red : colors.grid,
-                    },
-                  ]}
-                >
-                  <ThemedText style={[styles.currency, { color: colors.muted }]}>
-                    {APP_CURRENCY.symbol}
-                  </ThemedText>
-                  <TextInput
-                    value={amount}
-                    onChangeText={(value) => {
-                      setAmount(sanitizeAmount(value));
-                      if (errors.amount) {
-                        setErrors((e) => ({ ...e, amount: undefined }));
-                      }
-                    }}
-                    placeholder="Enter amount"
-                    placeholderTextColor={colors.muted}
-                    keyboardType="decimal-pad"
-                    inputMode="decimal"
-                    style={[styles.amountInput, { color: colors.text }]}
-                  />
-                </View>
-              </FormField>
-
-              <FormField label="Date" required error={errors.date}>
-                <DatePickerField
-                  value={date}
-                  onChange={(next) => {
-                    setDate(next);
-                    setErrors((e) => ({ ...e, date: undefined }));
-                  }}
-                />
-              </FormField>
-
-              <FormField label="Description">
-                <TextInput
-                  value={description}
-                  onChangeText={setDescription}
-                  placeholder="Add a description (optional)"
-                  placeholderTextColor={colors.muted}
-                  multiline
-                  textAlignVertical="top"
-                  style={[
-                    styles.input,
-                    styles.textarea,
-                    {
-                      color: colors.text,
-                      backgroundColor: colors.bgInner,
-                      borderColor: colors.grid,
-                    },
-                  ]}
-                />
-              </FormField>
-            </AppCard>
 
             <View style={styles.actions}>
               <TouchableOpacity
