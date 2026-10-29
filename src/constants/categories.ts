@@ -32,3 +32,138 @@ export function categoriesForType(type: TransactionType): readonly string[] {
 export function isIncomeCategory(category: string): boolean {
   return (INCOME_CATEGORIES as readonly string[]).includes(category);
 }
+
+export type ExpenseCategoryGuide = {
+  name: ExpenseCategory;
+  description: string;
+  typical: readonly string[];
+};
+
+export const EXPENSE_CATEGORY_GUIDE: readonly ExpenseCategoryGuide[] = [
+  {
+    name: "Food",
+    description: "All food and dining related expenses.",
+    typical: [
+      "Groceries",
+      "Restaurant dining",
+      "Take-out meals",
+      "Coffee shops",
+      "Food delivery",
+      "Snacks",
+      "Work lunches",
+    ],
+  },
+  {
+    name: "Housing",
+    description: "Expenses related to housing and accommodation.",
+    typical: [
+      "Rent or mortgage payments",
+      "Property taxes",
+      "Home insurance",
+      "Maintenance and repairs",
+      "Home security",
+      "Furniture",
+      "Home improvements",
+    ],
+  },
+  {
+    name: "Transportation",
+    description: "Costs related to personal and public transportation.",
+    typical: [
+      "Fuel costs",
+      "Public transport fares",
+      "Vehicle maintenance",
+      "Parking fees",
+      "Car insurance",
+      "Vehicle registration",
+      "Ride-sharing services",
+    ],
+  },
+  {
+    name: "Healthcare",
+    description: "Medical and health-related expenses.",
+    typical: [
+      "Doctor visits",
+      "Prescription medications",
+      "Health insurance premiums",
+      "Dental care",
+      "Vision care",
+      "Medical procedures",
+      "Over-the-counter medicines",
+    ],
+  },
+  {
+    name: "Utilities",
+    description: "Regular expenses for household utilities and services.",
+    typical: [
+      "Electricity bills",
+      "Water charges",
+      "Heating expenses",
+      "Internet and phone bills",
+      "Garbage collection",
+      "Sewer service",
+    ],
+  },
+  {
+    name: "Entertainment",
+    description: "Discretionary spending on leisure and entertainment.",
+    typical: [
+      "Movie tickets",
+      "Concert admissions",
+      "Streaming subscriptions",
+      "Hobby-related expenses",
+      "Sports events",
+      "Gaming",
+      "Books and magazines",
+    ],
+  },
+  {
+    name: "Shopping",
+    description: "Personal and household item purchases.",
+    typical: [
+      "Clothing and accessories",
+      "Electronics",
+      "Home decor",
+      "Household supplies",
+      "Office supplies",
+    ],
+  },
+  {
+    name: "Personal Care",
+    description: "Expenses related to grooming and wellness.",
+    typical: [
+      "Haircuts and styling",
+      "Skincare products",
+      "Cosmetics",
+      "Spa treatments",
+      "Toiletries",
+      "Gym memberships",
+      "Wellness services",
+    ],
+  },
+  {
+    name: "Education",
+    description: "Educational and professional development.",
+    typical: [
+      "Tuition fees",
+      "Textbooks",
+      "School supplies",
+      "Online courses",
+      "Professional certifications",
+      "Workshop fees",
+      "Study materials",
+    ],
+  },
+  {
+    name: "Other",
+    description: "Miscellaneous expenses.",
+    typical: [
+      "Bank fees",
+      "Late charges",
+      "Membership dues",
+      "Pet expenses",
+      "Unexpected costs",
+      "Miscellaneous fees",
+    ],
+  },
+];

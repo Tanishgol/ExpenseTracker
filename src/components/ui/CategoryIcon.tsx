@@ -1,7 +1,7 @@
 import { View, StyleSheet } from "react-native";
 import Svg, { Path, Circle, Rect } from "react-native-svg";
 import { isIncomeCategory } from "@/constants/categories";
-import { getCategoryColor } from "@/constants/theme";
+import { colorWithAlpha, getCategoryColor } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
 
 type IconProps = { color: string; size: number };
@@ -134,10 +134,74 @@ function OtherIcon({ color, size }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
       <Path
-        d="M12 4.5 14.2 9l5 .7-3.6 3.5.9 4.9L12 16.3 7.5 18.1l.9-4.9L4.8 9.7l5-.7L12 4.5z"
+        d="M4 8.5 12 4l8 4.5-8 4.5-8-4.5zM4 12.5 12 17l8-4.5M4 16.5 12 21l8-4.5"
         stroke={color}
         strokeWidth={1.8}
         strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
+function HealthcareIcon({ color, size }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2C10.5 3.5 9.3 3 7.5 3A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5L12 21l7-7z"
+        stroke={color}
+        strokeWidth={1.8}
+        strokeLinejoin="round"
+      />
+      <Path
+        d="M4 12h3l2-3 2.5 5 2-3H20"
+        stroke={color}
+        strokeWidth={1.8}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
+function PersonalCareIcon({ color, size }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M12 3.5 13.2 7h3.7L13.9 9.4 15.1 13 12 10.8 8.9 13l1.2-3.6L6.1 7h3.7L12 3.5z"
+        stroke={color}
+        strokeWidth={1.6}
+        strokeLinejoin="round"
+      />
+      <Path
+        d="M18 14.5 18.7 16.6H21l-1.8 1.3.7 2.1L18 18.7 16.1 20l.7-2.1-1.8-1.3h2.3L18 14.5zM6 14.5 6.7 16.6H9l-1.8 1.3.7 2.1L6 18.7 4.1 20l.7-2.1-1.8-1.3h2.3L6 14.5z"
+        stroke={color}
+        strokeWidth={1.5}
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
+function EducationIcon({ color, size }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M3 10.5 12 6l9 4.5-9 4.5-9-4.5z"
+        stroke={color}
+        strokeWidth={1.8}
+        strokeLinejoin="round"
+      />
+      <Path
+        d="M7 12.5v5.2c0 .4 2.2 2.3 5 2.3s5-1.9 5-2.3v-5.2"
+        stroke={color}
+        strokeWidth={1.8}
+        strokeLinejoin="round"
+      />
+      <Path
+        d="M21 10.5v6"
+        stroke={color}
+        strokeWidth={1.8}
+        strokeLinecap="round"
       />
     </Svg>
   );
@@ -151,6 +215,9 @@ const ICONS: Record<string, (props: IconProps) => React.JSX.Element> = {
   Transportation: TransportIcon,
   Shopping: ShoppingIcon,
   Entertainment: EntertainmentIcon,
+  Healthcare: HealthcareIcon,
+  "Personal Care": PersonalCareIcon,
+  Education: EducationIcon,
   Other: OtherIcon,
 };
 
@@ -176,7 +243,7 @@ export function CategoryIcon({
           width: boxSize,
           height: boxSize,
           borderRadius: boxSize * 0.28,
-          backgroundColor: `${color}22`,
+          backgroundColor: colorWithAlpha(color, 0.12),
         },
       ]}
     >

@@ -8,7 +8,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { router, type Href } from "expo-router";
+import { router, useLocalSearchParams, type Href } from "expo-router";
 import Svg, { Path } from "react-native-svg";
 import { ThemedText } from "@/components/themed-text";
 import { AppCard } from "@/components/ui/AppCard";
@@ -203,17 +203,27 @@ export default function TransactionScreen() {
   const isWide = pageWidth >= 900;
   const [query, setQuery] = useState("");
   const { listItems, removeTransaction } = useTransactions();
+  const params = useLocalSearchParams<{ category?: string | string[] }>();
+  const categoryFilter =
+    typeof params.category === "string"
+      ? params.category
+      : params.category?.[0];
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    if (!needle) return listItems;
-    return listItems.filter((tx) =>
-      [tx.name, tx.description ?? "", tx.category, tx.date]
+    return listItems.filter((tx) => {
+      if (categoryFilter && tx.category !== categoryFilter) return false;
+      if (!needle) return true;
+      return [tx.name, tx.description ?? "", tx.category, tx.date]
         .join(" ")
         .toLowerCase()
-        .includes(needle),
-    );
-  }, [listItems, query]);
+        .includes(needle);
+    });
+  }, [listItems, query, categoryFilter]);
+
+  const clearCategoryFilter = () => {
+    router.setParams({ category: undefined });
+  };
 
   const editItem = () => router.push("/add-transaction" as Href);
   const deleteItem = (item: TransactionItem) => {
@@ -244,7 +254,9 @@ export default function TransactionScreen() {
                 Transactions
               </ThemedText>
               <ThemedText style={[styles.subtitle, { color: colors.muted }]}>
-                Manage and track your financial history
+                {categoryFilter
+                  ? `Showing ${categoryFilter} transactions`
+                  : "Manage and track your financial history"}
               </ThemedText>
             </View>
 
@@ -303,10 +315,32 @@ export default function TransactionScreen() {
             </View>
           </View>
 
+          {categoryFilter ? (
+            <TouchableOpacity
+              onPress={clearCategoryFilter}
+              style={[
+                styles.filterChip,
+                {
+                  backgroundColor: colors.bgInner,
+                  borderColor: colors.grid,
+                },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={`Clear ${categoryFilter} filter`}
+            >
+              <ThemedText style={{ color: colors.text, fontWeight: "600" }}>
+                {categoryFilter}
+              </ThemedText>
+              <ThemedText style={{ color: colors.muted }}>Clear</ThemedText>
+            </TouchableOpacity>
+          ) : null}
+
           {filtered.length === 0 ? (
             <AppCard style={styles.emptyCard}>
               <ThemedText style={[styles.emptyText, { color: colors.muted }]}>
-                No transactions match your search.
+                {categoryFilter
+                  ? `No ${categoryFilter} transactions yet.`
+                  : "No transactions match your search."}
               </ThemedText>
             </AppCard>
           ) : isWide ? (
@@ -542,6 +576,16 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: "flex-end",
     gap: 10,
+  },
+  filterChip: {
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
   },
   searchWrap: {
     flexDirection: "row",

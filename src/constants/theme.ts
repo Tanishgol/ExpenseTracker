@@ -174,13 +174,13 @@ export function getBudgetColor(percentage: number): string {
  * Category-specific colors
  */
 const CATEGORY_TONES: Record<string, keyof AppPalette> = {
-  Food: "green",
-  Shopping: "purple",
-  Transportation: "amber",
-  Utilities: "blue",
+  Food: "orange",
+  Shopping: "green",
+  Transportation: "purple",
+  Utilities: "amber",
   Entertainment: "purple",
-  Housing: "orange",
-  Education: "green",
+  Housing: "blue",
+  Education: "blue",
   "Personal Care": "purple",
   Healthcare: "red",
   Income: "green",
@@ -205,6 +205,30 @@ export function getCategoryColor(
 ): string {
   const tone = CATEGORY_TONES[category];
   return tone ? String(colors[tone]) : colors.muted;
+}
+
+export function colorWithAlpha(color: string, alpha: number): string {
+  if (color.startsWith("rgba(")) {
+    return color.replace(
+      /rgba\(([^)]+)\)/,
+      (_, inner: string) =>
+        `rgba(${inner.split(",").slice(0, 3).join(",")}, ${alpha})`,
+    );
+  }
+  if (color.startsWith("rgb(")) {
+    return color.replace("rgb(", "rgba(").replace(")", `, ${alpha})`);
+  }
+  const hex = color.replace("#", "");
+  const full =
+    hex.length === 3
+      ? hex
+          .split("")
+          .map((char) => char + char)
+          .join("")
+      : hex;
+  const value = Number.parseInt(full, 16);
+  if (Number.isNaN(value)) return color;
+  return `rgba(${(value >> 16) & 255}, ${(value >> 8) & 255}, ${value & 255}, ${alpha})`;
 }
 
 export const CategoryColors: Record<string, string> = Object.fromEntries(
