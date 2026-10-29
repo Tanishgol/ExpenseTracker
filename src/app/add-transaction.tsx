@@ -12,6 +12,7 @@ import {
 import { useAppColors } from "@/hooks/theme-preference";
 import { isValidISODate, todayISO } from "@/lib/dates";
 import { parseAmount, sanitizeAmount } from "@/lib/money";
+import { useProfile } from "@/store/profile";
 import { useTransactions } from "@/store/transactions";
 import { router, type Href } from "expo-router";
 import {
@@ -56,6 +57,8 @@ const FOCUS_SCROLL_OFFSET = 16;
 export default function AddTransactionScreen() {
   const colors = useAppColors();
   const { addTransaction } = useTransactions();
+  const { defaultTransactionType, ready: profileReady } = useProfile();
+  const seededType = useRef(false);
 
   const [title, setTitle] = useState("");
   const [typeLabel, setTypeLabel] = useState<TypeLabel>("Expense");
@@ -78,6 +81,12 @@ export default function AddTransactionScreen() {
 
   const type: TransactionType = typeLabel === "Income" ? "income" : "expense";
   const categoryOptions = useMemo(() => categoriesForType(type), [type]);
+
+  useEffect(() => {
+    if (!profileReady || seededType.current) return;
+    setTypeLabel(defaultTransactionType === "income" ? "Income" : "Expense");
+    seededType.current = true;
+  }, [defaultTransactionType, profileReady]);
 
   // Clear pending timers if the screen unmounts first.
   useEffect(() => {

@@ -12,6 +12,7 @@ import { router, type Href } from "expo-router";
 import Svg, { Circle, Path } from "react-native-svg";
 import { ThemedText } from "@/components/themed-text";
 import { useAppColors, useThemePreference } from "@/hooks/theme-preference";
+import { useProfile } from "@/store/profile";
 
 const MENU_ITEMS = [
   { label: "Profile", href: "/setting/profile" },
@@ -48,6 +49,7 @@ function MoonIcon({ color }: { color: string }) {
 
 export function AppHeader() {
   const colors = useAppColors();
+  const { initials } = useProfile();
   const { scheme, setScheme } = useThemePreference();
   const [menuOpen, setMenuOpen] = useState(false);
   const { width } = useWindowDimensions();
@@ -121,7 +123,7 @@ export function AppHeader() {
             accessibilityLabel="Open profile menu"
           >
             <ThemedText style={[styles.avatarText, { color: colors.onAccent }]}>
-              TG
+              {initials}
             </ThemedText>
           </TouchableOpacity>
         </View>

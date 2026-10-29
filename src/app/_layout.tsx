@@ -11,6 +11,7 @@ import {
   useThemePreference,
 } from "@/hooks/theme-preference";
 import { BudgetProvider } from "@/store/budget";
+import { ProfileProvider } from "@/store/profile";
 import { TransactionsProvider } from "@/store/transactions";
 
 SplashScreen.preventAutoHideAsync();
@@ -51,11 +52,13 @@ function AppShell() {
 export default function TabLayout() {
   return (
     <ThemePreferenceProvider>
-      <TransactionsProvider>
-        <BudgetProvider>
-          <AppShell />
-        </BudgetProvider>
-      </TransactionsProvider>
+      <ProfileProvider>
+        <TransactionsProvider>
+          <BudgetProvider>
+            <AppShell />
+          </BudgetProvider>
+        </TransactionsProvider>
+      </ProfileProvider>
     </ThemePreferenceProvider>
   );
 }

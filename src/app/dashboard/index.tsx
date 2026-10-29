@@ -13,6 +13,7 @@ import {
 } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
 import { useBudget } from "@/store/budget";
+import { useProfile } from "@/store/profile";
 import { useTransactions } from "@/store/transactions";
 import { router, type Href } from "expo-router";
 import { useState } from "react";
@@ -25,8 +26,6 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Svg, { Circle, Path } from "react-native-svg";
-
-const USER_NAME = "Tanish Shailendrabhai Gol";
 
 const DASHBOARD_BUDGET_CATEGORIES = ["Food", "Housing", "Transportation"];
 
@@ -98,6 +97,8 @@ export default function HomeScreen() {
   const colors = useAppColors();
   const { totals, recent, transactions } = useTransactions();
   const { categoryLimits } = useBudget();
+  const { name, hideBalances } = useProfile();
+  const money = (value: number) => (hideBalances ? "••••••" : formatINR(value));
   const savingsRate = Math.round(totals.savingsRate);
   const budgetCategories = DASHBOARD_BUDGET_CATEGORIES.map((name) => ({
     name,
@@ -126,7 +127,7 @@ export default function HomeScreen() {
               Dashboard, Welcome back
             </ThemedText>
             <ThemedText style={[styles.welcomeName, { color: colors.green }]}>
-              {USER_NAME}
+              {name}
             </ThemedText>
             <ThemedText
               style={[styles.welcomeSubtitle, { color: colors.muted }]}
@@ -139,7 +140,7 @@ export default function HomeScreen() {
             <View style={isTablet ? styles.statsRow : styles.statsStack}>
               <StatCard
                 label="Total Balance"
-                value={formatINR(totals.balance)}
+                value={money(totals.balance)}
                 trend="+12% from last month"
                 positive
                 icon={<RupeeIcon />}
@@ -148,7 +149,7 @@ export default function HomeScreen() {
               />
               <StatCard
                 label="Income"
-                value={formatINR(totals.income)}
+                value={money(totals.income)}
                 trend="+8% from last month"
                 positive
                 icon={<ArrowUpIcon />}
@@ -159,7 +160,7 @@ export default function HomeScreen() {
                 <>
                   <StatCard
                     label="Expenses"
-                    value={formatINR(totals.expenses)}
+                    value={money(totals.expenses)}
                     trend="-5% from last month"
                     icon={<ArrowDownIcon />}
                     iconColor={colors.red}
@@ -181,7 +182,7 @@ export default function HomeScreen() {
               <View style={isTablet ? styles.statsRow : styles.statsStack}>
                 <StatCard
                   label="Expenses"
-                  value={formatINR(totals.expenses)}
+                  value={money(totals.expenses)}
                   trend="-5% from last month"
                   icon={<ArrowDownIcon />}
                   iconColor={colors.red}
@@ -242,7 +243,7 @@ export default function HomeScreen() {
                           </ThemedText>
                         </View>
                         <ThemedText style={[styles.categoryAmount, { color }]}>
-                          {formatINR(cat.spent)} / {formatINR(cat.limit)}
+                          {money(cat.spent)} / {money(cat.limit)}
                         </ThemedText>
                       </View>
                       <ProgressBar
@@ -392,8 +393,9 @@ export default function HomeScreen() {
                           },
                         ]}
                       >
-                        {isIncome ? "+" : "-"}
-                        {formatINR(tx.amount)}
+                        {hideBalances
+                          ? "••••••"
+                          : `${isIncome ? "+" : "-"}${formatINR(tx.amount)}`}
                       </ThemedText>
                     </View>
                   );
