@@ -182,8 +182,20 @@ const CATEGORY_TONES: Record<string, keyof AppPalette> = {
   "Personal Care": "purple",
   Healthcare: "red",
   Income: "green",
+  Salary: "green",
+  Freelance: "green",
+  Business: "blue",
+  Investments: "purple",
+  "Rental Income": "amber",
+  Gifts: "orange",
+  "Other Income": "green",
   Other: "muted",
 };
+
+export const APP_CURRENCY = {
+  code: "INR",
+  symbol: "₹",
+} as const;
 
 export function getCategoryColor(
   category: string,
@@ -201,8 +213,11 @@ export const CategoryColors: Record<string, string> = Object.fromEntries(
 );
 
 export function formatINR(amount: number): string {
-  const formatted = Math.abs(amount).toLocaleString('en-IN', {
-    maximumFractionDigits: 0,
+  const abs = Math.abs(amount);
+  const hasCents = Math.round(abs * 100) % 100 !== 0;
+  const formatted = abs.toLocaleString("en-IN", {
+    minimumFractionDigits: hasCents ? 2 : 0,
+    maximumFractionDigits: 2,
   });
-  return `₹${formatted}`;
+  return `${APP_CURRENCY.symbol}${formatted}`;
 }

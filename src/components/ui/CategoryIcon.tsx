@@ -1,5 +1,6 @@
 import { View, StyleSheet } from "react-native";
 import Svg, { Path, Circle, Rect } from "react-native-svg";
+import { isIncomeCategory } from "@/constants/categories";
 import { getCategoryColor } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
 
@@ -164,7 +165,8 @@ export function CategoryIcon({
 }) {
   const colors = useAppColors();
   const color = getCategoryColor(category, colors);
-  const Icon = ICONS[category] ?? OtherIcon;
+  const Icon =
+    ICONS[category] ?? (isIncomeCategory(category) ? IncomeIcon : OtherIcon);
 
   return (
     <View

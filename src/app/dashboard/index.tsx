@@ -4,10 +4,7 @@ import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { MonthlyBalanceChart } from "@/components/ui/MonthlyBalanceChart";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { StatCard } from "@/components/ui/StatCard";
-import {
-  TransactionRow,
-  type TransactionItem,
-} from "@/components/ui/TransactionRow";
+import { TransactionRow } from "@/components/ui/TransactionRow";
 import {
   AppSpacing,
   BottomTabInset,
@@ -15,6 +12,7 @@ import {
   getBudgetColor,
 } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
+import { useTransactions } from "@/store/transactions";
 import { router, type Href } from "expo-router";
 import { useState } from "react";
 import {
@@ -29,48 +27,10 @@ import Svg, { Circle, Path } from "react-native-svg";
 
 const USER_NAME = "Tanish Shailendrabhai Gol";
 
-const BUDGET_CATEGORIES = [
-  { name: "Food", spent: 1000, limit: 6000 },
-  { name: "Housing", spent: 16000, limit: 18000 },
-  { name: "Transportation", spent: 2200, limit: 5000 },
-];
-
-const RECENT_TRANSACTIONS: TransactionItem[] = [
-  {
-    name: "Lunch at Spice Garden",
-    category: "Food",
-    amount: -850,
-    date: "Feb 11, 2026",
-    description: "Team lunch with colleagues",
-  },
-  {
-    name: "Groceries - BigBasket",
-    category: "Food",
-    amount: -2450,
-    date: "Feb 05, 2026",
-    description: "Weekly household grocery shopping",
-  },
-  {
-    name: "Monthly Salary - TechCorp Pvt Ltd",
-    category: "Income",
-    amount: 150000,
-    date: "Feb 01, 2026",
-    description: "February 2026 salary credit",
-  },
-  {
-    name: "Electricity Bill - BESCOM",
-    category: "Utilities",
-    amount: -3200,
-    date: "Feb 08, 2026",
-    description: "January electricity bill payment",
-  },
-  {
-    name: "Freelance Project Payment",
-    category: "Income",
-    amount: 25000,
-    date: "Feb 10, 2026",
-    description: "Website design project milestone payment",
-  },
+const BUDGET_LIMITS = [
+  { name: "Food", limit: 6000 },
+  { name: "Housing", limit: 18000 },
+  { name: "Transportation", limit: 5000 },
 ];
 
 function useOnAccent() {
@@ -139,6 +99,14 @@ export default function HomeScreen() {
   const isTablet = pageWidth >= 640;
   const isWide = pageWidth >= 960;
   const colors = useAppColors();
+  const { totals, recent, transactions } = useTransactions();
+  const savingsRate = Math.round(totals.savingsRate);
+  const budgetCategories = BUDGET_LIMITS.map((item) => ({
+    ...item,
+    spent: transactions
+      .filter((tx) => tx.type === "expense" && tx.category === item.name)
+      .reduce((sum, tx) => sum + tx.amount, 0),
+  }));
 
   return (
     <View
@@ -172,7 +140,7 @@ export default function HomeScreen() {
             <View style={isTablet ? styles.statsRow : styles.statsStack}>
               <StatCard
                 label="Total Balance"
-                value={formatINR(120000)}
+                value={formatINR(totals.balance)}
                 trend="+12% from last month"
                 positive
                 icon={<RupeeIcon />}
@@ -181,7 +149,7 @@ export default function HomeScreen() {
               />
               <StatCard
                 label="Income"
-                value={formatINR(150000)}
+                value={formatINR(totals.income)}
                 trend="+8% from last month"
                 positive
                 icon={<ArrowUpIcon />}
@@ -192,7 +160,7 @@ export default function HomeScreen() {
                 <>
                   <StatCard
                     label="Expenses"
-                    value={formatINR(45000)}
+                    value={formatINR(totals.expenses)}
                     trend="-5% from last month"
                     icon={<ArrowDownIcon />}
                     iconColor={colors.red}
@@ -200,7 +168,7 @@ export default function HomeScreen() {
                   />
                   <StatCard
                     label="Savings Rate"
-                    value="80%"
+                    value={`${savingsRate}%`}
                     trend="+10% from last month"
                     positive
                     icon={<TrendIcon />}
@@ -214,7 +182,7 @@ export default function HomeScreen() {
               <View style={isTablet ? styles.statsRow : styles.statsStack}>
                 <StatCard
                   label="Expenses"
-                  value={formatINR(45000)}
+                  value={formatINR(totals.expenses)}
                   trend="-5% from last month"
                   icon={<ArrowDownIcon />}
                   iconColor={colors.red}
@@ -222,7 +190,7 @@ export default function HomeScreen() {
                 />
                 <StatCard
                   label="Savings Rate"
-                  value="80%"
+                  value={`${savingsRate}%`}
                   trend="+10% from last month"
                   positive
                   icon={<TrendIcon />}
@@ -246,7 +214,7 @@ export default function HomeScreen() {
                 Budget Summary
               </ThemedText>
               <View style={styles.categoriesList}>
-                {BUDGET_CATEGORIES.map((cat) => {
+                {budgetCategories.map((cat) => {
                   const percentage =
                     cat.limit > 0 ? (cat.spent / cat.limit) * 100 : 0;
                   const color = getBudgetColor(percentage);
@@ -361,11 +329,11 @@ export default function HomeScreen() {
                     AMOUNT
                   </ThemedText>
                 </View>
-                {RECENT_TRANSACTIONS.map((tx) => {
+                {recent.map((tx) => {
                   const isIncome = tx.amount > 0;
                   return (
                     <View
-                      key={`${tx.name}-${tx.date}`}
+                      key={tx.id ?? `${tx.name}-${tx.date}`}
                       style={[
                         styles.tableRow,
                         { borderBottomColor: colors.grid },
@@ -434,9 +402,9 @@ export default function HomeScreen() {
               </View>
             ) : (
               <View style={styles.transactionList}>
-                {RECENT_TRANSACTIONS.map((tx) => (
+                {recent.map((tx) => (
                   <TransactionRow
-                    key={`${tx.name}-${tx.date}`}
+                    key={tx.id ?? `${tx.name}-${tx.date}`}
                     tx={tx}
                     variant="card"
                   />

@@ -10,6 +10,7 @@ import {
   useAppColors,
   useThemePreference,
 } from "@/hooks/theme-preference";
+import { TransactionsProvider } from "@/store/transactions";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -49,7 +50,9 @@ function AppShell() {
 export default function TabLayout() {
   return (
     <ThemePreferenceProvider>
-      <AppShell />
+      <TransactionsProvider>
+        <AppShell />
+      </TransactionsProvider>
     </ThemePreferenceProvider>
   );
 }

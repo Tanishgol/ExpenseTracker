@@ -5,6 +5,7 @@ import { formatINR, getCategoryColor } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
 
 export type TransactionItem = {
+  id?: string;
   name: string;
   category: string;
   amount: number; // positive = income, negative = expense
