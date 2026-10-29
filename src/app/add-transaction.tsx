@@ -11,6 +11,7 @@ import {
 } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
 import { isValidISODate, todayISO } from "@/lib/dates";
+import { parseAmount, sanitizeAmount } from "@/lib/money";
 import { useTransactions } from "@/store/transactions";
 import { router, type Href } from "expo-router";
 import {
@@ -52,20 +53,6 @@ const REDIRECT_DELAY_MS = 650;
 const FOCUS_SCROLL_DELAY_MS = 120;
 const FOCUS_SCROLL_OFFSET = 16;
 
-function sanitizeAmount(value: string): string {
-  const cleaned = value.replace(/,/g, ".").replace(/[^\d.]/g, "");
-  const [whole, ...rest] = cleaned.split(".");
-  if (rest.length === 0) return whole;
-  return `${whole}.${rest.join("").slice(0, 2)}`;
-}
-
-function parseAmount(value: string): number | null {
-  if (!value.trim()) return null;
-  const amount = Number(value);
-  if (!Number.isFinite(amount) || amount <= 0) return null;
-  return Math.round(amount * 100) / 100;
-}
-
 export default function AddTransactionScreen() {
   const colors = useAppColors();
   const { addTransaction } = useTransactions();
@@ -81,7 +68,7 @@ export default function AddTransactionScreen() {
   const [notice, setNotice] = useState<Notice | null>(null);
 
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
-  const amountRef = useRef<TextInput>(null);
+  const amountRef = useRef<ComponentRef<typeof TextInput>>(null);
   const redirectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 

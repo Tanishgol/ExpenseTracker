@@ -47,3 +47,41 @@ export function addDays(isoDate: string, days: number): string {
   date.setDate(date.getDate() + days);
   return toISODate(date);
 }
+
+export function monthKeyFromISO(isoDate: string): string {
+  return isoDate.slice(0, 7);
+}
+
+export function currentMonthKey(): string {
+  return monthKeyFromISO(todayISO());
+}
+
+export function shiftMonthKey(monthKey: string, delta: number): string {
+  const [year, month] = monthKey.split("-").map(Number);
+  const date = new Date(year, (month || 1) - 1 + delta, 1);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+}
+
+export function formatMonthLabel(monthKey: string): string {
+  const [year, month] = monthKey.split("-").map(Number);
+  return new Date(year, (month || 1) - 1, 1).toLocaleString("en-IN", {
+    month: "long",
+    year: "numeric",
+  });
+}
+
+export function addMonths(isoDate: string, count: number): string {
+  const date = parseISODate(isoDate);
+  const day = date.getDate();
+  date.setDate(1);
+  date.setMonth(date.getMonth() + count);
+  const lastDay = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+  date.setDate(Math.min(day, lastDay));
+  return toISODate(date);
+}
+
+export function addYears(isoDate: string, count: number): string {
+  const date = parseISODate(isoDate);
+  date.setFullYear(date.getFullYear() + count);
+  return toISODate(date);
+}

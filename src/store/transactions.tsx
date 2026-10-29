@@ -1,12 +1,14 @@
 import {
   createContext,
   useContext,
+  useEffect,
   useMemo,
   useState,
   type ReactNode,
 } from "react";
 
 import { formatDisplayDate } from "@/lib/dates";
+import { loadJson, saveJson } from "@/lib/persist";
 import type { TransactionItem } from "@/components/ui/TransactionRow";
 
 export type TransactionType = "expense" | "income";
@@ -20,11 +22,17 @@ export type TransactionRecord = {
   date: string;
   description: string;
   createdAt: string;
+  recurringId?: string;
+  occurrenceDate?: string;
 };
 
-type NewTransaction = Omit<TransactionRecord, "id" | "createdAt">;
+export type NewTransaction = Omit<TransactionRecord, "id" | "createdAt"> & {
+  id?: string;
+  createdAt?: string;
+};
 
 type TransactionsValue = {
+  ready: boolean;
   transactions: TransactionRecord[];
   addTransaction: (input: NewTransaction) => Promise<TransactionRecord>;
   removeTransaction: (id: string) => void;
@@ -37,6 +45,8 @@ type TransactionsValue = {
   recent: TransactionItem[];
   listItems: TransactionItem[];
 };
+
+const STORAGE_KEY = "expensetracker.transactions.v1";
 
 const SEED: TransactionRecord[] = [
   {
@@ -151,6 +161,26 @@ const TransactionsContext = createContext<TransactionsValue | null>(null);
 
 export function TransactionsProvider({ children }: { children: ReactNode }) {
   const [transactions, setTransactions] = useState<TransactionRecord[]>(SEED);
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadJson<TransactionRecord[]>(STORAGE_KEY).then((stored) => {
+      if (cancelled) return;
+      if (Array.isArray(stored) && stored.length > 0) {
+        setTransactions(stored);
+      }
+      setReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    saveJson(STORAGE_KEY, transactions);
+  }, [ready, transactions]);
 
   const value = useMemo<TransactionsValue>(() => {
     const income = transactions
@@ -164,15 +194,24 @@ export function TransactionsProvider({ children }: { children: ReactNode }) {
     const sorted = [...transactions].sort(sortNewest);
 
     return {
+      ready,
       transactions: sorted,
       addTransaction: async (input) => {
         const record: TransactionRecord = {
           ...input,
-          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-          createdAt: new Date().toISOString(),
+          id: input.id ?? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          createdAt: input.createdAt ?? new Date().toISOString(),
         };
-        await new Promise((resolve) => setTimeout(resolve, 280));
-        setTransactions((current) => [record, ...current]);
+        setTransactions((current) => {
+          const duplicate = current.some(
+            (tx) =>
+              record.recurringId &&
+              tx.recurringId === record.recurringId &&
+              tx.occurrenceDate === record.occurrenceDate,
+          );
+          if (duplicate) return current;
+          return [record, ...current];
+        });
         return record;
       },
       removeTransaction: (id) => {
@@ -187,7 +226,7 @@ export function TransactionsProvider({ children }: { children: ReactNode }) {
       recent: sorted.slice(0, 5).map(toListItem),
       listItems: sorted.map(toListItem),
     };
-  }, [transactions]);
+  }, [ready, transactions]);
 
   return (
     <TransactionsContext.Provider value={value}>

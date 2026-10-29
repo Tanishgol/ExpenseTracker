@@ -12,6 +12,7 @@ import {
   getBudgetColor,
 } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
+import { useBudget } from "@/store/budget";
 import { useTransactions } from "@/store/transactions";
 import { router, type Href } from "expo-router";
 import { useState } from "react";
@@ -27,11 +28,7 @@ import Svg, { Circle, Path } from "react-native-svg";
 
 const USER_NAME = "Tanish Shailendrabhai Gol";
 
-const BUDGET_LIMITS = [
-  { name: "Food", limit: 6000 },
-  { name: "Housing", limit: 18000 },
-  { name: "Transportation", limit: 5000 },
-];
+const DASHBOARD_BUDGET_CATEGORIES = ["Food", "Housing", "Transportation"];
 
 function useOnAccent() {
   return useAppColors().onAccent;
@@ -100,11 +97,13 @@ export default function HomeScreen() {
   const isWide = pageWidth >= 960;
   const colors = useAppColors();
   const { totals, recent, transactions } = useTransactions();
+  const { categoryLimits } = useBudget();
   const savingsRate = Math.round(totals.savingsRate);
-  const budgetCategories = BUDGET_LIMITS.map((item) => ({
-    ...item,
+  const budgetCategories = DASHBOARD_BUDGET_CATEGORIES.map((name) => ({
+    name,
+    limit: categoryLimits[name] ?? 0,
     spent: transactions
-      .filter((tx) => tx.type === "expense" && tx.category === item.name)
+      .filter((tx) => tx.type === "expense" && tx.category === name)
       .reduce((sum, tx) => sum + tx.amount, 0),
   }));
 

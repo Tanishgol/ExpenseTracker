@@ -1,24 +1,123 @@
-import { StyleSheet, View } from "react-native";
+import { useState } from "react";
+import {
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { AutoCutSection } from "@/components/budget/AutoCutSection";
+import { MonthlyBudgetSection } from "@/components/budget/MonthlyBudgetSection";
+import { SavingGoalsSection } from "@/components/budget/SavingGoalsSection";
 import { ThemedText } from "@/components/themed-text";
+import { AppSpacing, BottomTabInset } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
+
+const TABS = [
+  { id: "monthly", label: "Monthly Budget" },
+  { id: "goals", label: "Saving Goals" },
+  { id: "autocut", label: "AutoCut" },
+] as const;
+
+type TabId = (typeof TABS)[number]["id"];
 
 export default function BudgetScreen() {
   const colors = useAppColors();
+  const [tab, setTab] = useState<TabId>("monthly");
 
   return (
     <View style={[styles.page, { backgroundColor: colors.bgApp }]}>
-      <ThemedText style={[styles.title, { color: colors.text }]}>
-        Budget
-      </ThemedText>
+      <SafeAreaView edges={["left", "right"]} style={styles.safeArea}>
+        <KeyboardAvoidingView
+          style={styles.flex}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+        >
+          <ScrollView
+            contentContainerStyle={styles.content}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            <View style={styles.heading}>
+              <ThemedText style={[styles.title, { color: colors.text }]}>
+                Budget
+              </ThemedText>
+              <ThemedText style={[styles.subtitle, { color: colors.muted }]}>
+                Track monthly limits, savings goals, and recurring expenses
+              </ThemedText>
+            </View>
+
+            <View
+              style={[
+                styles.tabs,
+                { backgroundColor: colors.bgInner, borderColor: colors.grid },
+              ]}
+            >
+              {TABS.map((item) => {
+                const selected = tab === item.id;
+                return (
+                  <Pressable
+                    key={item.id}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected }}
+                    onPress={() => setTab(item.id)}
+                    style={[
+                      styles.tab,
+                      selected && { backgroundColor: colors.bgCard },
+                    ]}
+                  >
+                    <ThemedText
+                      style={{
+                        color: selected ? colors.text : colors.muted,
+                        fontWeight: "700",
+                        fontSize: 12,
+                        textAlign: "center",
+                      }}
+                    >
+                      {item.label}
+                    </ThemedText>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            {tab === "monthly" ? <MonthlyBudgetSection /> : null}
+            {tab === "goals" ? <SavingGoalsSection /> : null}
+            {tab === "autocut" ? <AutoCutSection /> : null}
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  page: {
+  page: { flex: 1 },
+  safeArea: { flex: 1 },
+  flex: { flex: 1 },
+  content: {
+    paddingHorizontal: AppSpacing.s4,
+    paddingTop: AppSpacing.s3,
+    paddingBottom: BottomTabInset + AppSpacing.s3,
+    gap: 14,
+  },
+  heading: { gap: 4 },
+  title: { fontSize: 24, fontWeight: "700" },
+  subtitle: { fontSize: 13, lineHeight: 18 },
+  tabs: {
+    flexDirection: "row",
+    borderWidth: 1,
+    borderRadius: 14,
+    padding: 4,
+    gap: 4,
+  },
+  tab: {
     flex: 1,
+    minHeight: 40,
+    borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
+    paddingHorizontal: 6,
   },
-  title: { fontSize: 18, fontWeight: "600" },
 });
