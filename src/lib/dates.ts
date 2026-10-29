@@ -85,3 +85,18 @@ export function addYears(isoDate: string, count: number): string {
   date.setFullYear(date.getFullYear() + count);
   return toISODate(date);
 }
+
+export function daysBetweenInclusive(start: string, end: string): number {
+  const a = parseISODate(start).getTime();
+  const b = parseISODate(end).getTime();
+  return Math.max(1, Math.round((b - a) / 86_400_000) + 1);
+}
+
+export function firstDayOfMonth(monthKey: string): string {
+  return `${monthKey}-01`;
+}
+
+export function lastDayOfMonth(monthKey: string): string {
+  const [year, month] = monthKey.split("-").map(Number);
+  return toISODate(new Date(year, month, 0));
+}
