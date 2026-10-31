@@ -1,12 +1,3 @@
-import { useMemo, useState } from "react";
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  View,
-  useWindowDimensions,
-} from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 import { ThemedText } from "@/components/themed-text";
 import { AppCard } from "@/components/ui/AppCard";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
@@ -20,11 +11,7 @@ import {
   getCategoryColor,
 } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
-import {
-  daysBetweenInclusive,
-  formatMonthLabel,
-  todayISO,
-} from "@/lib/dates";
+import { daysBetweenInclusive, formatMonthLabel, todayISO } from "@/lib/dates";
 import {
   REPORT_PERIODS,
   buildInsights,
@@ -39,6 +26,15 @@ import {
 } from "@/lib/reports";
 import { useBudget, useMonthlyBudget } from "@/store/budget";
 import { useTransactions } from "@/store/transactions";
+import { useMemo, useState } from "react";
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 function trendLabel(change: number | null) {
   if (change == null) return "No prior period";
@@ -86,7 +82,9 @@ export default function ReportScreen() {
     1,
     ...months.flatMap((item) => [item.income, item.expenses]),
   );
-  const days = range ? daysBetweenInclusive(range.start, range.end) : Math.max(current.count, 1);
+  const days = range
+    ? daysBetweenInclusive(range.start, range.end)
+    : Math.max(current.count, 1);
   const dailySpend = current.expenses / days;
   const recurringSpend = currentTx
     .filter((tx) => tx.type === "expense" && tx.recurringId)
@@ -165,15 +163,21 @@ export default function ReportScreen() {
               label="Income"
               value={formatINR(current.income)}
               trend={trendLabel(percentChange(current.income, previous.income))}
-              positive={(percentChange(current.income, previous.income) ?? 0) >= 0}
+              positive={
+                (percentChange(current.income, previous.income) ?? 0) >= 0
+              }
               iconColor={colors.green}
               style={styles.stat}
             />
             <StatCard
               label="Expenses"
               value={formatINR(current.expenses)}
-              trend={trendLabel(percentChange(current.expenses, previous.expenses))}
-              positive={(percentChange(current.expenses, previous.expenses) ?? 0) <= 0}
+              trend={trendLabel(
+                percentChange(current.expenses, previous.expenses),
+              )}
+              positive={
+                (percentChange(current.expenses, previous.expenses) ?? 0) <= 0
+              }
               iconColor={colors.red}
               style={styles.stat}
             />
@@ -230,7 +234,9 @@ export default function ReportScreen() {
             ) : (
               months.map((item) => (
                 <View key={item.month} style={styles.monthRow}>
-                  <ThemedText style={[styles.monthLabel, { color: colors.text }]}>
+                  <ThemedText
+                    style={[styles.monthLabel, { color: colors.text }]}
+                  >
                     {formatMonthLabel(item.month).slice(0, 3)}
                   </ThemedText>
                   <View style={styles.monthBars}>
@@ -294,14 +300,22 @@ export default function ReportScreen() {
                     <CategoryIcon category={item.name} size={16} boxSize={32} />
                     <View style={styles.catCopy}>
                       <View style={styles.catHead}>
-                        <ThemedText style={{ color: colors.text, fontWeight: "700" }}>
+                        <ThemedText
+                          style={{ color: colors.text, fontWeight: "700" }}
+                        >
                           {item.name}
                         </ThemedText>
-                        <ThemedText style={{ color: colors.text, fontWeight: "700" }}>
+                        <ThemedText
+                          style={{ color: colors.text, fontWeight: "700" }}
+                        >
                           {formatINR(item.amount)}
                         </ThemedText>
                       </View>
-                      <ProgressBar percentage={share} color={color} height={6} />
+                      <ProgressBar
+                        percentage={share}
+                        color={color}
+                        height={6}
+                      />
                       <ThemedText style={{ color: colors.muted, fontSize: 12 }}>
                         {Math.round(share)}% of expenses
                       </ThemedText>
@@ -329,14 +343,22 @@ export default function ReportScreen() {
                     <CategoryIcon category={item.name} size={16} boxSize={32} />
                     <View style={styles.catCopy}>
                       <View style={styles.catHead}>
-                        <ThemedText style={{ color: colors.text, fontWeight: "700" }}>
+                        <ThemedText
+                          style={{ color: colors.text, fontWeight: "700" }}
+                        >
                           {item.name}
                         </ThemedText>
-                        <ThemedText style={{ color: colors.green, fontWeight: "700" }}>
+                        <ThemedText
+                          style={{ color: colors.green, fontWeight: "700" }}
+                        >
                           {formatINR(item.amount)}
                         </ThemedText>
                       </View>
-                      <ProgressBar percentage={share} color={colors.green} height={6} />
+                      <ProgressBar
+                        percentage={share}
+                        color={colors.green}
+                        height={6}
+                      />
                     </View>
                   </View>
                 );
@@ -376,7 +398,9 @@ export default function ReportScreen() {
                   <ThemedText style={{ color: colors.text, fontWeight: "700" }}>
                     {item.title}
                   </ThemedText>
-                  <ThemedText style={{ color: colors.muted }}>{item.detail}</ThemedText>
+                  <ThemedText style={{ color: colors.muted }}>
+                    {item.detail}
+                  </ThemedText>
                 </View>
               );
             })}
@@ -394,7 +418,9 @@ export default function ReportScreen() {
               topExpenses.map((tx) => (
                 <View key={tx.id} style={styles.topRow}>
                   <View style={{ flex: 1 }}>
-                    <ThemedText style={{ color: colors.text, fontWeight: "700" }}>
+                    <ThemedText
+                      style={{ color: colors.text, fontWeight: "700" }}
+                    >
                       {tx.title}
                     </ThemedText>
                     <ThemedText style={{ color: colors.muted, fontSize: 12 }}>

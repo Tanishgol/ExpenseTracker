@@ -1,5 +1,9 @@
-import { useMemo, useState } from "react";
-import { StyleSheet, TouchableOpacity, View } from "react-native";
+import {
+  AmountField,
+  Notice,
+  PillButton,
+  StatusChip,
+} from "@/components/budget/shared";
 import { ThemedText } from "@/components/themed-text";
 import { AppCard } from "@/components/ui/AppCard";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
@@ -20,12 +24,26 @@ import {
 } from "@/lib/dates";
 import { parseAmount, sanitizeAmount, usagePercent } from "@/lib/money";
 import { useBudget, useMonthlyBudget } from "@/store/budget";
-import {
-  AmountField,
-  Notice,
-  PillButton,
-  StatusChip,
-} from "@/components/budget/shared";
+import { useState } from "react";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+
+type Category = ReturnType<typeof useMonthlyBudget>["categories"][number];
+type Status = "over" | "near" | "ok" | "none";
+type Filter = "all" | "over" | "near" | "ok";
+type Sort = "spend" | "used" | "name";
+
+const NEAR_LIMIT = 80;
+const FILTERS: { key: Filter; label: string }[] = [
+  { key: "all", label: "All" },
+  { key: "over", label: "Over" },
+  { key: "near", label: "Near" },
+  { key: "ok", label: "On track" },
+];
+const SORTS: { key: Sort; label: string }[] = [
+  { key: "spend", label: "Spend" },
+  { key: "used", label: "% used" },
+  { key: "name", label: "A–Z" },
+];
 
 function toItem(tx: {
   id: string;
@@ -46,34 +64,116 @@ function toItem(tx: {
   };
 }
 
+function statusOf(item: Category): Status {
+  if (item.limit <= 0) return "none";
+  if (item.spent > item.limit) return "over";
+  if ((item.spent / item.limit) * 100 >= NEAR_LIMIT) return "near";
+  return "ok";
+}
+
+const isUnused = (item: Category) => item.limit <= 0 && item.spent <= 0;
+
 export function MonthlyBudgetSection() {
   const colors = useAppColors();
   const { setMonthlyBudget, setCategoryLimit } = useBudget();
   const [monthKey, setMonthKey] = useState(currentMonthKey());
+  const [now] = useState(() => new Date());
   const month = useMonthlyBudget(monthKey);
-  const [notice, setNotice] = useState<{ kind: "success" | "error"; text: string } | null>(
-    null,
-  );
+
+  const [notice, setNotice] = useState<{
+    kind: "success" | "error";
+    text: string;
+  } | null>(null);
+  const [filter, setFilter] = useState<Filter>("all");
+  const [sort, setSort] = useState<Sort>("spend");
+  const [showUnused, setShowUnused] = useState(false);
+
+  // Total budget sheet
+  const [budgetOpen, setBudgetOpen] = useState(false);
   const [budgetDraft, setBudgetDraft] = useState("");
   const [budgetError, setBudgetError] = useState("");
-  const [editBudgetOpen, setEditBudgetOpen] = useState(false);
+
+  // Category sheet (details + inline edit)
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [categoryName, setCategoryName] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
   const [categoryDraft, setCategoryDraft] = useState("");
   const [categoryError, setCategoryError] = useState("");
-  const [editCategoryOpen, setEditCategoryOpen] = useState(false);
-  const [detailsOpen, setDetailsOpen] = useState(false);
 
+  // Edit-all sheet
+  const [allOpen, setAllOpen] = useState(false);
+  const [allDrafts, setAllDrafts] = useState<Record<string, string>>({});
+  const [allErrors, setAllErrors] = useState<Record<string, boolean>>({});
+
+  const isCurrentMonth = monthKey === currentMonthKey();
   const progress = usagePercent(month.spent, month.monthlyBudget);
-  const selected = useMemo(
-    () => month.categories.find((item) => item.name === categoryName) ?? null,
-    [categoryName, month.categories],
-  );
+  const overBudget = month.remaining < 0;
+
+  // Pace: where spending "should" be if it were even across the month.
+  const daysInMonth = new Date(
+    now.getFullYear(),
+    now.getMonth() + 1,
+    0,
+  ).getDate();
+  const day = now.getDate();
+  const daysLeft = daysInMonth - day + 1;
+  const paceMark = (day / daysInMonth) * 100;
+  const perDay = month.remaining > 0 ? month.remaining / daysLeft : 0;
+  const showPace = isCurrentMonth && month.monthlyBudget > 0;
+  const paceDiff = progress - paceMark;
+  const paceLabel = overBudget
+    ? "Over budget"
+    : paceDiff > 5
+      ? "Spending ahead of pace"
+      : paceDiff < -5
+        ? "Under pace"
+        : "On pace";
+  const paceColor = overBudget || paceDiff > 5 ? colors.red : colors.green;
+
+  const plannedSavings = month.income - month.monthlyBudget;
+
+  // Categories
+  const rows = month.categories.map((item) => ({
+    item,
+    status: statusOf(item),
+    percent: item.limit > 0 ? usagePercent(item.spent, item.limit) : 0,
+  }));
+  const active = rows.filter((r) => !isUnused(r.item));
+  const unused = rows.filter((r) => isUnused(r.item));
+  const attention = active
+    .filter((r) => r.status === "over" || r.status === "near")
+    .sort((a, b) => b.percent - a.percent);
+  const counts = {
+    over: active.filter((r) => r.status === "over").length,
+    near: active.filter((r) => r.status === "near").length,
+    ok: active.filter((r) => r.status === "ok").length,
+  };
+  const visible = active
+    .filter((r) => filter === "all" || r.status === filter)
+    .sort((a, b) => {
+      if (sort === "spend") return b.item.spent - a.item.spent;
+      if (sort === "used") return b.percent - a.percent;
+      return a.item.name.localeCompare(b.item.name);
+    });
+
+  const selected =
+    month.categories.find((item) => item.name === categoryName) ?? null;
+  const selectedPercent = selected
+    ? selected.limit > 0
+      ? usagePercent(selected.spent, selected.limit)
+      : 0
+    : 0;
+
+  const cycleSort = () => {
+    const index = SORTS.findIndex((s) => s.key === sort);
+    setSort(SORTS[(index + 1) % SORTS.length].key);
+  };
 
   const openBudget = () => {
     setBudgetDraft(String(month.monthlyBudget));
     setBudgetError("");
     setNotice(null);
-    setEditBudgetOpen(true);
+    setBudgetOpen(true);
   };
 
   const saveBudget = () => {
@@ -83,17 +183,18 @@ export function MonthlyBudgetSection() {
       return;
     }
     setMonthlyBudget(amount);
-    setEditBudgetOpen(false);
+    setBudgetOpen(false);
     setNotice({ kind: "success", text: "Monthly budget updated." });
   };
 
-  const openCategory = (name: string) => {
+  const openCategory = (name: string, startEditing = false) => {
     const current = month.categories.find((item) => item.name === name);
     setCategoryName(name);
-    setCategoryDraft(String(current?.limit ?? 0));
+    setCategoryDraft(current && current.limit > 0 ? String(current.limit) : "");
     setCategoryError("");
+    setEditing(startEditing);
     setNotice(null);
-    setEditCategoryOpen(true);
+    setSheetOpen(true);
   };
 
   const saveCategory = () => {
@@ -103,137 +204,343 @@ export function MonthlyBudgetSection() {
       return;
     }
     setCategoryLimit(categoryName, amount);
-    setEditCategoryOpen(false);
+    setSheetOpen(false);
     setNotice({ kind: "success", text: `${categoryName} limit updated.` });
   };
 
+  const openAll = () => {
+    const drafts: Record<string, string> = {};
+    month.categories.forEach((item) => {
+      drafts[item.name] = item.limit > 0 ? String(item.limit) : "";
+    });
+    setAllDrafts(drafts);
+    setAllErrors({});
+    setNotice(null);
+    setAllOpen(true);
+  };
+
+  const saveAll = () => {
+    const errors: Record<string, boolean> = {};
+    const updates: { name: string; amount: number }[] = [];
+    month.categories.forEach((item) => {
+      const raw = (allDrafts[item.name] ?? "").trim();
+      if (!raw) return;
+      const amount = parseAmount(raw);
+      if (amount == null) {
+        errors[item.name] = true;
+        return;
+      }
+      if (amount !== item.limit) updates.push({ name: item.name, amount });
+    });
+    setAllErrors(errors);
+    if (Object.keys(errors).length > 0) return;
+    updates.forEach((u) => setCategoryLimit(u.name, u.amount));
+    setAllOpen(false);
+    setNotice({
+      kind: "success",
+      text:
+        updates.length === 0
+          ? "No changes to save."
+          : `${updates.length} ${updates.length === 1 ? "limit" : "limits"} updated.`,
+    });
+  };
+
+  const barLabel = (percent: number) =>
+    `${Math.min(100, Math.round(percent))} percent used`;
+
   return (
     <View style={styles.wrap}>
+      {/* Month switcher */}
       <View style={styles.monthRow}>
-        <TouchableOpacity onPress={() => setMonthKey((key) => shiftMonthKey(key, -1))}>
-          <ThemedText style={{ color: colors.green, fontWeight: "700" }}>
-            Prev
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Previous month"
+          onPress={() => setMonthKey((key) => shiftMonthKey(key, -1))}
+          style={styles.navButton}
+        >
+          <ThemedText style={[styles.navText, { color: colors.green }]}>
+            ‹
           </ThemedText>
-        </TouchableOpacity>
-        <ThemedText style={[styles.monthLabel, { color: colors.text }]}>
-          {formatMonthLabel(monthKey)}
-        </ThemedText>
-        <TouchableOpacity onPress={() => setMonthKey((key) => shiftMonthKey(key, 1))}>
-          <ThemedText style={{ color: colors.green, fontWeight: "700" }}>
-            Next
+        </Pressable>
+        <View style={styles.monthCenter}>
+          <ThemedText style={[styles.monthLabel, { color: colors.text }]}>
+            {formatMonthLabel(monthKey)}
           </ThemedText>
-        </TouchableOpacity>
+          {!isCurrentMonth ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Go to current month"
+              onPress={() => setMonthKey(currentMonthKey())}
+              hitSlop={8}
+              style={[styles.todayPill, { borderColor: colors.green }]}
+            >
+              <ThemedText style={[styles.todayText, { color: colors.green }]}>
+                Today
+              </ThemedText>
+            </Pressable>
+          ) : null}
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Next month"
+          onPress={() => setMonthKey((key) => shiftMonthKey(key, 1))}
+          style={styles.navButton}
+        >
+          <ThemedText style={[styles.navText, { color: colors.green }]}>
+            ›
+          </ThemedText>
+        </Pressable>
       </View>
 
       {notice ? <Notice kind={notice.kind} text={notice.text} /> : null}
 
-      <AppCard style={styles.card}>
-        <View style={styles.cardHeader}>
-          <ThemedText style={[styles.heading, { color: colors.text }]}>
-            Monthly Goals Overview
-          </ThemedText>
-          <PillButton label="Edit Total Budget" onPress={openBudget} tone="primary" />
-        </View>
-        <View style={styles.statGrid}>
-          <Stat label="Income" value={formatINR(month.income)} />
-          <Stat label="Target budget" value={formatINR(month.monthlyBudget)} />
-          <Stat label="Spent" value={formatINR(month.spent)} />
-          <Stat
-            label="Remaining"
-            value={formatINR(month.remaining)}
-            tone={month.remaining < 0 ? "danger" : "ok"}
-          />
-        </View>
-        <ProgressBar percentage={progress} color={getBudgetColor(progress)} height={8} />
-        <View style={styles.progressMeta}>
-          <ThemedText style={{ color: colors.muted }}>
-            {Math.round(progress)}% of monthly budget used
-          </ThemedText>
-          <StatusChip percent={progress} />
-        </View>
-      </AppCard>
-
-      <AppCard style={styles.card}>
-        <ThemedText style={[styles.heading, { color: colors.text }]}>
-          Monthly Insights
-        </ThemedText>
-        {month.categories
-          .filter((item) => item.spent > 0 || item.limit > 0)
-          .slice()
-          .sort((a, b) => b.spent - a.spent)
-          .map((item) => {
-            const percent = usagePercent(item.spent, item.limit);
-            const share =
-              month.spent > 0 ? (item.spent / month.spent) * 100 : 0;
-            return (
-              <View key={item.name} style={styles.insightRow}>
-                <View style={styles.insightHead}>
-                  <ThemedText style={{ color: colors.text, fontWeight: "700" }}>
-                    {item.name}
-                  </ThemedText>
-                  <ThemedText style={{ color: colors.muted }}>
-                    {Math.round(share)}% of spend
-                  </ThemedText>
-                </View>
-                <ProgressBar
-                  percentage={percent}
-                  color={getBudgetColor(percent)}
-                  height={6}
-                />
-                <StatusChip percent={percent} />
-              </View>
-            );
-          })}
-      </AppCard>
-
-      <ThemedText style={[styles.heading, { color: colors.text }]}>
-        Budget Categories
-      </ThemedText>
-      {month.categories.map((item) => {
-        const percent = usagePercent(item.spent, item.limit);
-        return (
-          <AppCard key={item.name} style={styles.card}>
-            <View style={styles.catTop}>
-              <View style={styles.catTitle}>
-                <CategoryIcon category={item.name} size={16} boxSize={36} />
-                <View style={{ flex: 1 }}>
-                  <ThemedText style={{ color: colors.text, fontWeight: "700" }}>
-                    {item.name}
-                  </ThemedText>
-                  <ThemedText style={{ color: colors.muted, fontSize: 12 }}>
-                    {formatINR(item.spent)} of {formatINR(item.limit)}
-                  </ThemedText>
-                </View>
-              </View>
-              <StatusChip percent={percent} />
-            </View>
-            <ProgressBar
-              percentage={percent}
-              color={getBudgetColor(percent)}
-              height={7}
-            />
-            <ThemedText style={{ color: colors.muted, fontSize: 12 }}>
-              {Math.round(percent)}% used · Remaining{" "}
-              {formatINR(item.limit - item.spent)}
+      {/* Hero: one number first */}
+      <AppCard style={styles.hero}>
+        <View style={styles.heroTop}>
+          <View style={styles.heroCopy}>
+            <ThemedText style={[styles.caption, { color: colors.muted }]}>
+              {overBudget ? "Over budget by" : "Left to spend"}
             </ThemedText>
-            <View style={styles.actions}>
-              <PillButton label="Edit" onPress={() => openCategory(item.name)} />
-              <PillButton
-                label="View Details"
-                onPress={() => {
-                  setCategoryName(item.name);
-                  setDetailsOpen(true);
-                }}
-              />
+            <View style={styles.heroValueRow}>
+              <ThemedText
+                style={[
+                  styles.heroValue,
+                  { color: overBudget ? colors.red : colors.text },
+                ]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.7}
+              >
+                {formatINR(Math.abs(month.remaining))}
+              </ThemedText>
+              <ThemedText style={[styles.heroOf, { color: colors.muted }]}>
+                of {formatINR(month.monthlyBudget)}
+              </ThemedText>
             </View>
-          </AppCard>
-        );
-      })}
+          </View>
+          <PillButton label="Edit budget" onPress={openBudget} tone="primary" />
+        </View>
 
+        <View
+          style={styles.barWrap}
+          accessible
+          accessibilityRole="progressbar"
+          accessibilityLabel="Monthly budget"
+          accessibilityValue={{
+            min: 0,
+            max: 100,
+            now: Math.min(100, Math.round(progress)),
+          }}
+        >
+          <ProgressBar
+            percentage={progress}
+            color={getBudgetColor(progress)}
+            height={8}
+          />
+          {showPace ? (
+            <View
+              pointerEvents="none"
+              style={[
+                styles.paceMark,
+                {
+                  left: `${Math.min(100, paceMark)}%` as `${number}%`,
+                  backgroundColor: colors.text,
+                },
+              ]}
+            />
+          ) : null}
+        </View>
+
+        <View style={styles.metaRow}>
+          <ThemedText style={[styles.meta, { color: colors.muted }]}>
+            {Math.round(progress)}% used
+          </ThemedText>
+          {showPace ? (
+            <ThemedText
+              style={[styles.meta, { color: paceColor, fontWeight: "700" }]}
+            >
+              {paceLabel}
+            </ThemedText>
+          ) : null}
+        </View>
+
+        {showPace && !overBudget ? (
+          <ThemedText style={[styles.meta, { color: colors.muted }]}>
+            {daysLeft} {daysLeft === 1 ? "day" : "days"} left ·{" "}
+            {formatINR(Math.round(perDay))} per day
+          </ThemedText>
+        ) : null}
+
+        <View style={[styles.divider, { backgroundColor: colors.grid }]} />
+
+        <View style={styles.splitRow}>
+          <View style={styles.splitCell}>
+            <ThemedText style={[styles.caption, { color: colors.muted }]}>
+              Income
+            </ThemedText>
+            <ThemedText style={[styles.splitValue, { color: colors.text }]}>
+              {formatINR(month.income)}
+            </ThemedText>
+          </View>
+          <View style={styles.splitCell}>
+            <ThemedText style={[styles.caption, { color: colors.muted }]}>
+              Planned savings
+            </ThemedText>
+            <ThemedText
+              style={[
+                styles.splitValue,
+                { color: plannedSavings < 0 ? colors.red : colors.green },
+              ]}
+            >
+              {plannedSavings < 0 ? "-" : ""}
+              {formatINR(Math.abs(plannedSavings))}
+            </ThemedText>
+          </View>
+        </View>
+      </AppCard>
+
+      {/* Needs attention */}
+      {attention.length > 0 ? (
+        <View style={styles.attention}>
+          <ThemedText style={[styles.heading, { color: colors.text }]}>
+            Needs attention
+          </ThemedText>
+          <View style={styles.attentionRow}>
+            {attention.map(({ item, percent }) => {
+              const tone = getBudgetColor(percent);
+              return (
+                <Pressable
+                  key={item.name}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${item.name}, ${Math.round(percent)} percent used`}
+                  onPress={() => openCategory(item.name)}
+                  style={[
+                    styles.attentionChip,
+                    { borderColor: tone, backgroundColor: colors.bgInner },
+                  ]}
+                >
+                  <CategoryIcon category={item.name} size={12} boxSize={22} />
+                  <ThemedText style={[styles.attentionText, { color: tone }]}>
+                    {item.name} {Math.round(percent)}%
+                  </ThemedText>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      ) : null}
+
+      {/* Categories header: title, sort, edit all */}
+      <View style={styles.listHeader}>
+        <ThemedText style={[styles.heading, { color: colors.text }]}>
+          Categories
+        </ThemedText>
+        <View style={styles.listActions}>
+          <PillButton
+            label={`Sort: ${SORTS.find((s) => s.key === sort)?.label}`}
+            onPress={cycleSort}
+          />
+          <PillButton label="Edit all" onPress={openAll} />
+        </View>
+      </View>
+
+      {/* Filter chips */}
+      <View style={styles.filterRow}>
+        {FILTERS.map(({ key, label }) => {
+          const selectedFilter = filter === key;
+          const count = key === "all" ? 0 : counts[key];
+          return (
+            <Pressable
+              key={key}
+              accessibilityRole="button"
+              accessibilityState={{ selected: selectedFilter }}
+              onPress={() => setFilter(key)}
+              hitSlop={4}
+              style={[
+                styles.filterChip,
+                {
+                  backgroundColor: colors.bgInner,
+                  borderColor: selectedFilter ? colors.green : colors.grid,
+                },
+              ]}
+            >
+              <ThemedText
+                style={[
+                  styles.filterText,
+                  { color: selectedFilter ? colors.green : colors.muted },
+                ]}
+              >
+                {label}
+                {count > 0 ? ` ${count}` : ""}
+              </ThemedText>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {/* Compact category list */}
+      <AppCard style={styles.listCard}>
+        {visible.length === 0 ? (
+          <ThemedText style={[styles.empty, { color: colors.muted }]}>
+            No categories match this filter.
+          </ThemedText>
+        ) : (
+          visible.map(({ item, status, percent }, index) => (
+            <CategoryRow
+              key={item.name}
+              item={item}
+              status={status}
+              percent={percent}
+              last={
+                index === visible.length - 1 &&
+                !(filter === "all" && unused.length > 0)
+              }
+              onPress={() => openCategory(item.name)}
+            />
+          ))
+        )}
+
+        {filter === "all" && unused.length > 0 ? (
+          <>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: showUnused }}
+              onPress={() => setShowUnused((v) => !v)}
+              style={[
+                styles.unusedToggle,
+                !showUnused && { borderTopWidth: StyleSheet.hairlineWidth },
+                { borderTopColor: colors.grid },
+              ]}
+            >
+              <ThemedText style={{ color: colors.muted, fontWeight: "600" }}>
+                {unused.length} unused{" "}
+                {unused.length === 1 ? "category" : "categories"}
+              </ThemedText>
+              <ThemedText style={{ color: colors.muted }}>
+                {showUnused ? "Hide" : "Show"}
+              </ThemedText>
+            </Pressable>
+            {showUnused
+              ? unused.map(({ item, status, percent }, index) => (
+                  <CategoryRow
+                    key={item.name}
+                    item={item}
+                    status={status}
+                    percent={percent}
+                    last={index === unused.length - 1}
+                    onPress={() => openCategory(item.name, true)}
+                  />
+                ))
+              : null}
+          </>
+        ) : null}
+      </AppCard>
+
+      {/* Total budget sheet */}
       <FormSheet
-        visible={editBudgetOpen}
+        visible={budgetOpen}
         title="Edit Total Budget"
-        onClose={() => setEditBudgetOpen(false)}
+        onClose={() => setBudgetOpen(false)}
       >
         <FormField label="Monthly budget" required error={budgetError}>
           <AmountField
@@ -249,50 +556,90 @@ export function MonthlyBudgetSection() {
         <PillButton label="Save budget" tone="primary" onPress={saveBudget} />
       </FormSheet>
 
+      {/* Category sheet: details, with inline edit */}
       <FormSheet
-        visible={editCategoryOpen}
-        title={`Edit ${categoryName ?? "Category"} Budget`}
-        onClose={() => setEditCategoryOpen(false)}
+        visible={sheetOpen}
+        title={
+          editing
+            ? `Edit ${categoryName ?? "Category"} Limit`
+            : `${selected?.name ?? "Category"} Details`
+        }
+        onClose={() => setSheetOpen(false)}
       >
-        <FormField label="Category limit" required error={categoryError}>
-          <AmountField
-            value={categoryDraft}
-            onChange={(value) => {
-              setCategoryDraft(sanitizeAmount(value));
-              setCategoryError("");
-            }}
-            placeholder="Enter category limit"
-            error={Boolean(categoryError)}
-          />
-        </FormField>
-        <PillButton label="Save limit" tone="primary" onPress={saveCategory} />
-      </FormSheet>
-
-      <FormSheet
-        visible={detailsOpen}
-        title={`${selected?.name ?? "Category"} Details`}
-        onClose={() => setDetailsOpen(false)}
-      >
-        {selected ? (
+        {editing ? (
           <>
-            <Stat label="Monthly limit" value={formatINR(selected.limit)} />
-            <Stat label="Total spent" value={formatINR(selected.spent)} />
-            <Stat
-              label="Remaining"
-              value={formatINR(selected.limit - selected.spent)}
+            <FormField label="Monthly limit" required error={categoryError}>
+              <AmountField
+                value={categoryDraft}
+                onChange={(value) => {
+                  setCategoryDraft(sanitizeAmount(value));
+                  setCategoryError("");
+                }}
+                placeholder="Enter category limit"
+                error={Boolean(categoryError)}
+              />
+            </FormField>
+            <View style={styles.sheetActions}>
+              <PillButton
+                label="Save limit"
+                tone="primary"
+                onPress={saveCategory}
+              />
+              <PillButton label="Cancel" onPress={() => setEditing(false)} />
+            </View>
+          </>
+        ) : selected ? (
+          <>
+            <View style={styles.statGrid}>
+              <Stat
+                label="Monthly limit"
+                value={
+                  selected.limit > 0 ? formatINR(selected.limit) : "Not set"
+                }
+              />
+              <Stat label="Spent" value={formatINR(selected.spent)} />
+              {selected.limit > 0 ? (
+                <Stat
+                  label={
+                    selected.spent > selected.limit ? "Over by" : "Remaining"
+                  }
+                  value={formatINR(Math.abs(selected.limit - selected.spent))}
+                  tone={selected.spent > selected.limit ? "danger" : "ok"}
+                />
+              ) : null}
+            </View>
+            {selected.limit > 0 ? (
+              <View
+                accessible
+                accessibilityRole="progressbar"
+                accessibilityLabel={`${selected.name} budget`}
+                accessibilityValue={{
+                  min: 0,
+                  max: 100,
+                  now: Math.min(100, Math.round(selectedPercent)),
+                }}
+                style={styles.sheetBar}
+              >
+                <ProgressBar
+                  percentage={selectedPercent}
+                  color={getBudgetColor(selectedPercent)}
+                  height={8}
+                />
+                <StatusChip percent={selectedPercent} />
+              </View>
+            ) : null}
+            <PillButton
+              label={selected.limit > 0 ? "Edit limit" : "Set limit"}
+              tone="primary"
+              onPress={() => setEditing(true)}
             />
-            <ProgressBar
-              percentage={usagePercent(selected.spent, selected.limit)}
-              color={getBudgetColor(usagePercent(selected.spent, selected.limit))}
-              height={8}
-            />
-            <StatusChip percent={usagePercent(selected.spent, selected.limit)} />
             <ThemedText style={[styles.heading, { color: colors.text }]}>
               Recent transactions
             </ThemedText>
             {selected.recent.length === 0 ? (
               <ThemedText style={{ color: colors.muted }}>
-                No transactions in this category for {formatMonthLabel(monthKey)}.
+                No transactions in this category for{" "}
+                {formatMonthLabel(monthKey)}.
               </ThemedText>
             ) : (
               selected.recent.map((tx) => (
@@ -302,7 +649,137 @@ export function MonthlyBudgetSection() {
           </>
         ) : null}
       </FormSheet>
+
+      {/* Edit all limits */}
+      <FormSheet
+        visible={allOpen}
+        title="Edit all limits"
+        onClose={() => setAllOpen(false)}
+      >
+        <ScrollView
+          style={styles.allScroll}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.allList}>
+            {month.categories.map((item) => (
+              <View key={item.name} style={styles.allRow}>
+                <View style={styles.allLabel}>
+                  <CategoryIcon category={item.name} size={14} boxSize={30} />
+                  <ThemedText
+                    style={{ color: colors.text, fontWeight: "600" }}
+                    numberOfLines={1}
+                  >
+                    {item.name}
+                  </ThemedText>
+                </View>
+                <View style={styles.allField}>
+                  <AmountField
+                    value={allDrafts[item.name] ?? ""}
+                    onChange={(value) => {
+                      setAllDrafts((d) => ({
+                        ...d,
+                        [item.name]: sanitizeAmount(value),
+                      }));
+                      setAllErrors((e) => ({ ...e, [item.name]: false }));
+                    }}
+                    placeholder="No limit"
+                    error={Boolean(allErrors[item.name])}
+                  />
+                </View>
+              </View>
+            ))}
+          </View>
+        </ScrollView>
+        <PillButton label="Save limits" tone="primary" onPress={saveAll} />
+      </FormSheet>
     </View>
+  );
+}
+
+function CategoryRow({
+  item,
+  status,
+  percent,
+  last,
+  onPress,
+}: {
+  item: Category;
+  status: Status;
+  percent: number;
+  last: boolean;
+  onPress: () => void;
+}) {
+  const colors = useAppColors();
+  const unused = isUnused(item);
+  const noLimit = item.limit <= 0;
+  const tone = getBudgetColor(percent);
+
+  let right: string;
+  let rightColor: string = colors.text;
+  if (unused) {
+    right = "Set limit";
+    rightColor = colors.muted;
+  } else if (noLimit) {
+    right = `${formatINR(item.spent)} spent`;
+  } else if (status === "over") {
+    right = `${formatINR(item.spent - item.limit)} over`;
+    rightColor = colors.red;
+  } else {
+    right = `${formatINR(item.limit - item.spent)} left`;
+    if (status === "near") rightColor = tone;
+  }
+
+  const flag =
+    status === "over" ? "Over limit" : status === "near" ? "Near limit" : null;
+
+  const label = unused
+    ? `${item.name}, no limit set`
+    : noLimit
+      ? `${item.name}, ${right}, no limit set`
+      : `${item.name}, ${Math.round(percent)} percent used, ${right}`;
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={[
+        styles.row,
+        !last && {
+          borderBottomWidth: StyleSheet.hairlineWidth,
+          borderBottomColor: colors.grid,
+        },
+      ]}
+    >
+      <View style={styles.rowTop}>
+        <CategoryIcon category={item.name} size={14} boxSize={32} />
+        <View style={styles.rowName}>
+          <ThemedText
+            style={{ color: colors.text, fontWeight: "700" }}
+            numberOfLines={1}
+          >
+            {item.name}
+          </ThemedText>
+          {flag ? (
+            <ThemedText
+              style={[
+                styles.flag,
+                { color: status === "over" ? colors.red : tone },
+              ]}
+            >
+              {flag}
+            </ThemedText>
+          ) : null}
+        </View>
+        <ThemedText style={[styles.rowRight, { color: rightColor }]}>
+          {right}
+        </ThemedText>
+      </View>
+      {!noLimit ? (
+        <ProgressBar percentage={percent} color={tone} height={6} />
+      ) : null}
+    </Pressable>
   );
 }
 
@@ -318,7 +795,9 @@ function Stat({
   const colors = useAppColors();
   return (
     <View style={styles.stat}>
-      <ThemedText style={{ color: colors.muted, fontSize: 12 }}>{label}</ThemedText>
+      <ThemedText style={{ color: colors.muted, fontSize: 12 }}>
+        {label}
+      </ThemedText>
       <ThemedText
         style={{
           color: tone === "danger" ? colors.red : colors.text,
@@ -334,34 +813,122 @@ function Stat({
 
 const styles = StyleSheet.create({
   wrap: { gap: 12 },
+
   monthRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
   },
+  navButton: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  navText: { fontSize: 28, lineHeight: 32, fontWeight: "700" },
+  monthCenter: { flexDirection: "row", alignItems: "center", gap: 8 },
   monthLabel: { fontSize: 16, fontWeight: "700" },
-  card: { padding: 16, gap: 12, borderRadius: 16 },
-  cardHeader: {
+  todayPill: {
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 2,
+  },
+  todayText: { fontSize: 12, fontWeight: "700" },
+
+  hero: { padding: 16, gap: 10, borderRadius: 16 },
+  heroTop: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+    gap: 8,
+  },
+  heroCopy: { flex: 1, minWidth: 0, gap: 2 },
+  heroValueRow: { flexDirection: "row", alignItems: "baseline", gap: 8 },
+  heroValue: { fontSize: 30, lineHeight: 36, fontWeight: "800", flexShrink: 1 },
+  heroOf: { fontSize: 13 },
+  caption: { fontSize: 12, fontWeight: "600" },
+  barWrap: { justifyContent: "center" },
+  paceMark: {
+    position: "absolute",
+    top: -3,
+    width: 2,
+    height: 14,
+    borderRadius: 1,
+  },
+  metaRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
     gap: 8,
   },
+  meta: { fontSize: 12, lineHeight: 16 },
+  divider: { height: StyleSheet.hairlineWidth },
+  splitRow: { flexDirection: "row", gap: 12 },
+  splitCell: { flex: 1, gap: 2 },
+  splitValue: { fontSize: 15, fontWeight: "700" },
+
+  attention: { gap: 8 },
+  attentionRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  attentionChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingVertical: 5,
+    paddingHorizontal: 10,
+    minHeight: 36,
+  },
+  attentionText: { fontSize: 13, fontWeight: "700" },
+
   heading: { fontSize: 16, fontWeight: "700" },
+  listHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 8,
+  },
+  listActions: { flexDirection: "row", gap: 6 },
+  filterRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  filterChip: {
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    minHeight: 34,
+    justifyContent: "center",
+  },
+  filterText: { fontSize: 13, fontWeight: "700" },
+
+  listCard: { paddingVertical: 4, paddingHorizontal: 14, borderRadius: 16 },
+  empty: { paddingVertical: 20, textAlign: "center" },
+  row: { paddingVertical: 12, gap: 8 },
+  rowTop: { flexDirection: "row", alignItems: "center", gap: 10 },
+  rowName: { flex: 1, minWidth: 0 },
+  flag: { fontSize: 11, lineHeight: 14, fontWeight: "700" },
+  rowRight: { fontSize: 14, fontWeight: "700" },
+  unusedToggle: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    minHeight: 48,
+  },
+
   statGrid: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
   stat: { width: "47%", gap: 2 },
-  progressMeta: {
+  sheetBar: { gap: 8 },
+  sheetActions: { flexDirection: "row", gap: 8, flexWrap: "wrap" },
+
+  allScroll: { maxHeight: 360 },
+  allList: { gap: 10 },
+  allRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  allLabel: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
-  },
-  insightRow: { gap: 6, paddingVertical: 6 },
-  insightHead: {
-    flexDirection: "row",
-    justifyContent: "space-between",
     gap: 8,
   },
-  catTop: { gap: 8 },
-  catTitle: { flexDirection: "row", alignItems: "center", gap: 10 },
-  actions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  allField: { width: 140 },
 });

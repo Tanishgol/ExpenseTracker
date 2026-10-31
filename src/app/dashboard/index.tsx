@@ -1,18 +1,14 @@
+import { CategoryRow } from "@/components/budget/CategoryRow";
 import { ThemedText } from "@/components/themed-text";
 import { AppCard } from "@/components/ui/AppCard";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { MonthlyBalanceChart } from "@/components/ui/MonthlyBalanceChart";
-import { ProgressBar } from "@/components/ui/ProgressBar";
 import { StatCard } from "@/components/ui/StatCard";
 import { TransactionRow } from "@/components/ui/TransactionRow";
-import {
-  AppSpacing,
-  BottomTabInset,
-  formatINR,
-  getBudgetColor,
-} from "@/constants/theme";
+import { AppSpacing, BottomTabInset, formatINR } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
-import { useBudget } from "@/store/budget";
+import { currentMonthKey } from "@/lib/dates";
+import { useMonthlyBudget } from "@/store/budget";
 import { useProfile } from "@/store/profile";
 import { useTransactions } from "@/store/transactions";
 import { router, type Href } from "expo-router";
@@ -26,8 +22,6 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Svg, { Circle, Path } from "react-native-svg";
-
-const DASHBOARD_BUDGET_CATEGORIES = ["Food", "Housing", "Transportation"];
 
 function useOnAccent() {
   return useAppColors().onAccent;
@@ -95,18 +89,19 @@ export default function HomeScreen() {
   const isTablet = pageWidth >= 640;
   const isWide = pageWidth >= 960;
   const colors = useAppColors();
-  const { totals, recent, transactions } = useTransactions();
-  const { categoryLimits } = useBudget();
+  const { totals, recent } = useTransactions();
+  const budgetMonth = useMonthlyBudget(currentMonthKey());
+  const budgetRows = budgetMonth.categories
+    .filter((c) => c.limit > 0 || c.spent > 0)
+    .map((c) => ({
+      ...c,
+      percent: c.limit > 0 ? (c.spent / c.limit) * 100 : 0,
+    }))
+    .sort((a, b) => b.percent - a.percent || b.spent - a.spent)
+    .slice(0, 3);
   const { name, hideBalances } = useProfile();
   const money = (value: number) => (hideBalances ? "••••••" : formatINR(value));
   const savingsRate = Math.round(totals.savingsRate);
-  const budgetCategories = DASHBOARD_BUDGET_CATEGORIES.map((name) => ({
-    name,
-    limit: categoryLimits[name] ?? 0,
-    spent: transactions
-      .filter((tx) => tx.type === "expense" && tx.category === name)
-      .reduce((sum, tx) => sum + tx.amount, 0),
-  }));
 
   return (
     <View
@@ -137,7 +132,7 @@ export default function HomeScreen() {
           </View>
 
           <View style={styles.statsGrid}>
-            <View style={isTablet ? styles.statsRow : styles.statsStack}>
+            <View style={styles.statsRow}>
               <StatCard
                 label="Total Balance"
                 value={money(totals.balance)}
@@ -145,7 +140,7 @@ export default function HomeScreen() {
                 positive
                 icon={<RupeeIcon />}
                 iconColor={colors.purple}
-                style={isTablet ? styles.statInRow : undefined}
+                style={styles.statInRow}
               />
               <StatCard
                 label="Income"
@@ -154,115 +149,75 @@ export default function HomeScreen() {
                 positive
                 icon={<ArrowUpIcon />}
                 iconColor={colors.green}
-                style={isTablet ? styles.statInRow : undefined}
+                style={styles.statInRow}
               />
-              {isWide ? (
-                <>
-                  <StatCard
-                    label="Expenses"
-                    value={money(totals.expenses)}
-                    trend="-5% from last month"
-                    icon={<ArrowDownIcon />}
-                    iconColor={colors.red}
-                    style={styles.statInRow}
-                  />
-                  <StatCard
-                    label="Savings Rate"
-                    value={`${savingsRate}%`}
-                    trend="+10% from last month"
-                    positive
-                    icon={<TrendIcon />}
-                    iconColor={colors.blue}
-                    style={styles.statInRow}
-                  />
-                </>
-              ) : null}
             </View>
-            {isWide ? null : (
-              <View style={isTablet ? styles.statsRow : styles.statsStack}>
-                <StatCard
-                  label="Expenses"
-                  value={money(totals.expenses)}
-                  trend="-5% from last month"
-                  icon={<ArrowDownIcon />}
-                  iconColor={colors.red}
-                  style={isTablet ? styles.statInRow : undefined}
-                />
-                <StatCard
-                  label="Savings Rate"
-                  value={`${savingsRate}%`}
-                  trend="+10% from last month"
-                  positive
-                  icon={<TrendIcon />}
-                  iconColor={colors.blue}
-                  style={isTablet ? styles.statInRow : undefined}
-                />
-              </View>
-            )}
+            <View style={styles.statsRow}>
+              <StatCard
+                label="Expenses"
+                value={money(totals.expenses)}
+                trend="-5% from last month"
+                icon={<ArrowDownIcon />}
+                iconColor={colors.red}
+                style={styles.statInRow}
+              />
+              <StatCard
+                label="Savings Rate"
+                value={`${savingsRate}%`}
+                trend="+10% from last month"
+                positive
+                icon={<TrendIcon />}
+                iconColor={colors.blue}
+                style={styles.statInRow}
+              />
+            </View>
           </View>
 
           <View style={[styles.middleRow, isWide && styles.middleRowWide]}>
             <AppCard style={[styles.sectionCard, isWide && styles.chartCard]}>
-              <ThemedText style={[styles.cardTitle, { color: colors.text }]}>
-                Monthly Balance
-              </ThemedText>
-              <MonthlyBalanceChart />
+              <MonthlyBalanceChart title="Monthly Balance" />
             </AppCard>
 
             <AppCard style={[styles.sectionCard, isWide && styles.budgetCard]}>
-              <ThemedText style={[styles.cardTitle, { color: colors.text }]}>
-                Budget Summary
-              </ThemedText>
-              <View style={styles.categoriesList}>
-                {budgetCategories.map((cat) => {
-                  const percentage =
-                    cat.limit > 0 ? (cat.spent / cat.limit) * 100 : 0;
-                  const color = getBudgetColor(percentage);
-                  return (
-                    <View
-                      key={cat.name}
-                      style={[
-                        styles.categoryItem,
-                        {
-                          backgroundColor: colors.bgInner,
-                          borderColor: colors.grid,
-                        },
-                      ]}
-                    >
-                      <View style={styles.categoryRow}>
-                        <View style={styles.categoryLabel}>
-                          <CategoryIcon
-                            category={cat.name}
-                            size={16}
-                            boxSize={32}
-                          />
-                          <ThemedText
-                            style={[styles.categoryName, { color: colors.text }]}
-                          >
-                            {cat.name}
-                          </ThemedText>
-                        </View>
-                        <ThemedText style={[styles.categoryAmount, { color }]}>
-                          {money(cat.spent)} / {money(cat.limit)}
-                        </ThemedText>
-                      </View>
-                      <ProgressBar
-                        percentage={percentage}
-                        color={color}
-                        height={7}
-                      />
-                    </View>
-                  );
-                })}
-              </View>
-              <TouchableOpacity
-                style={styles.linkButton}
-                onPress={() => router.push("/budget" as Href)}
-              >
-                <ThemedText style={[styles.linkText, { color: colors.green }]}>
-                  View All Categories
+              <View style={styles.sectionHeader}>
+                <ThemedText style={[styles.cardTitle, { color: colors.text }]}>
+                  Budget Summary
                 </ThemedText>
-              </TouchableOpacity>
+                <TouchableOpacity onPress={() => router.push("/budget" as Href)}>
+                  <ThemedText style={[styles.linkText, { color: colors.green }]}>
+                    View All
+                  </ThemedText>
+                </TouchableOpacity>
+              </View>
+
+              {budgetMonth.monthlyBudget > 0 ? (
+                <ThemedText style={[styles.budgetMeta, { color: colors.muted }]}>
+                  {budgetMonth.remaining < 0
+                    ? `${money(Math.abs(budgetMonth.remaining))} over`
+                    : `${money(budgetMonth.remaining)} left`}{" "}
+                  of {money(budgetMonth.monthlyBudget)} this month
+                </ThemedText>
+              ) : null}
+
+              {budgetRows.length === 0 ? (
+                <ThemedText style={{ color: colors.muted }}>
+                  No budget activity this month.
+                </ThemedText>
+              ) : (
+                <View>
+                  {budgetRows.map((row, index) => (
+                    <CategoryRow
+                      key={row.name}
+                      name={row.name}
+                      spent={row.spent}
+                      limit={row.limit}
+                      mask={hideBalances}
+                      last={index === budgetRows.length - 1}
+                      onPress={() => router.push("/budget" as Href)}
+                    />
+                  ))}
+                </View>
+              )}
             </AppCard>
           </View>
 
@@ -271,7 +226,9 @@ export default function HomeScreen() {
               <ThemedText style={[styles.cardTitle, { color: colors.text }]}>
                 Recent Transactions
               </ThemedText>
-              <TouchableOpacity onPress={() => router.push("/transaction" as Href)}>
+              <TouchableOpacity
+                onPress={() => router.push("/transaction" as Href)}
+              >
                 <ThemedText style={[styles.linkText, { color: colors.green }]}>
                   View All
                 </ThemedText>
@@ -454,35 +411,19 @@ const styles = StyleSheet.create({
   statsGrid: { gap: 12 },
   statsStack: { gap: 12 },
   statsRow: { flexDirection: "row", alignItems: "stretch", gap: 12 },
-  statInRow: { flex: 1 },
+  statInRow: { flex: 1, minWidth: 0 },
   middleRow: { gap: 16 },
   middleRowWide: { flexDirection: "row", alignItems: "stretch" },
   sectionCard: { padding: 18, gap: 14, borderRadius: 16 },
   chartCard: { flex: 1.7, minWidth: 0 },
   budgetCard: { flex: 1, minWidth: 0 },
   cardTitle: { fontSize: 16, fontWeight: "700" },
-  categoriesList: { gap: 10 },
-  categoryItem: {
-    borderRadius: 14,
-    padding: 14,
-    gap: 10,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  categoryRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: 8,
-  },
-  categoryLabel: { flexDirection: "row", alignItems: "center", gap: 10, flex: 1 },
-  categoryName: { fontSize: 14, fontWeight: "600" },
-  categoryAmount: { fontSize: 13, fontWeight: "700" },
+  budgetMeta: { fontSize: 12 },
   sectionHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
   },
-  linkButton: { alignSelf: "center", paddingTop: 4 },
   linkText: { fontSize: 13, fontWeight: "600" },
   transactionList: { gap: 10 },
   table: { gap: 0 },

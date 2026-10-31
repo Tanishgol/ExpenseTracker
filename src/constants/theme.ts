@@ -1,54 +1,53 @@
-
-import '@/global.css';
-import { Platform } from 'react-native';
+import "@/global.css";
+import { Platform } from "react-native";
 
 /**
  * App theme colors
  */
 export const AppColors = {
-  bgApp: '#0a0a0a',
-  bgCard: '#171717',
-  bgCardHover: '#1f1f1f',
-  bgInner: '#111111',
-  track: '#2a2a2a',
-  grid: '#2a2a2a',
-  text: '#ffffff',
-  muted: '#9ca3af',
-  green: '#22c55e',
-  blue: '#60a5fa',
-  purple: '#8b5cf6',
-  red: '#ef4444',
-  amber: '#f59e0b',
-  orange: '#f97316',
+  bgApp: "#0a0a0a",
+  bgCard: "#171717",
+  bgCardHover: "#1f1f1f",
+  bgInner: "#111111",
+  track: "#2a2a2a",
+  grid: "#2a2a2a",
+  text: "#ffffff",
+  muted: "#9ca3af",
+  green: "#22c55e",
+  blue: "#60a5fa",
+  purple: "#8b5cf6",
+  red: "#ef4444",
+  amber: "#f59e0b",
+  orange: "#f97316",
 } as const;
 
 export const AppPalettes = {
   dark: {
     ...AppColors,
-    onAccent: '#ffffff',
-    incomeTint: 'rgba(34, 197, 94, 0.12)',
-    redTint: 'rgba(239, 68, 68, 0.12)',
-    overlay: 'rgba(0, 0, 0, 0.45)',
+    onAccent: "#ffffff",
+    incomeTint: "rgba(34, 197, 94, 0.12)",
+    redTint: "rgba(239, 68, 68, 0.12)",
+    overlay: "rgba(0, 0, 0, 0.45)",
   },
   light: {
-    bgApp: '#f3f4f6',
-    bgCard: '#ffffff',
-    bgCardHover: '#eef2f7',
-    bgInner: '#f8fafc',
-    track: '#e5e7eb',
-    grid: '#e5e7eb',
-    text: '#111827',
-    muted: '#6b7280',
-    green: '#16a34a',
-    blue: '#2563eb',
-    purple: '#7c3aed',
-    red: '#dc2626',
-    amber: '#d97706',
-    orange: '#ea580c',
-    onAccent: '#ffffff',
-    incomeTint: 'rgba(22, 163, 74, 0.12)',
-    redTint: 'rgba(220, 38, 38, 0.12)',
-    overlay: 'rgba(15, 23, 42, 0.35)',
+    bgApp: "#f3f4f6",
+    bgCard: "#ffffff",
+    bgCardHover: "#eef2f7",
+    bgInner: "#f8fafc",
+    track: "#e5e7eb",
+    grid: "#e5e7eb",
+    text: "#111827",
+    muted: "#6b7280",
+    green: "#16a34a",
+    blue: "#2563eb",
+    purple: "#7c3aed",
+    red: "#dc2626",
+    amber: "#d97706",
+    orange: "#ea580c",
+    onAccent: "#ffffff",
+    incomeTint: "rgba(22, 163, 74, 0.12)",
+    redTint: "rgba(220, 38, 38, 0.12)",
+    overlay: "rgba(15, 23, 42, 0.35)",
   },
 } as const;
 
@@ -74,8 +73,7 @@ export const Colors = {
   },
 } as const;
 
-export type ThemeColor = keyof typeof Colors.light &
-  keyof typeof Colors.dark;
+export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
 
 /**
  * Border radius values
@@ -125,22 +123,22 @@ export const AppFont = {
  */
 export const Fonts = Platform.select({
   ios: {
-    sans: 'system-ui',
-    serif: 'ui-serif',
-    rounded: 'ui-rounded',
-    mono: 'ui-monospace',
+    sans: "system-ui",
+    serif: "ui-serif",
+    rounded: "ui-rounded",
+    mono: "ui-monospace",
   },
   default: {
-    sans: 'normal',
-    serif: 'serif',
-    rounded: 'normal',
-    mono: 'monospace',
+    sans: "normal",
+    serif: "serif",
+    rounded: "normal",
+    mono: "monospace",
   },
   web: {
-    sans: 'var(--font-display)',
-    serif: 'var(--font-serif)',
-    rounded: 'var(--font-rounded)',
-    mono: 'var(--font-mono)',
+    sans: "var(--font-display)",
+    serif: "var(--font-serif)",
+    rounded: "var(--font-rounded)",
+    mono: "var(--font-mono)",
   },
 });
 
@@ -199,10 +197,7 @@ export const APP_CURRENCY = {
   symbol: "₹",
 } as const;
 
-export function getCategoryColor(
-  category: string,
-  colors: AppPalette,
-): string {
+export function getCategoryColor(category: string, colors: AppPalette): string {
   const tone = CATEGORY_TONES[category];
   return tone ? String(colors[tone]) : colors.muted;
 }
