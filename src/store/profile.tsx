@@ -12,6 +12,7 @@ import type { TransactionType } from "@/store/transactions";
 
 export type Profile = {
   name: string;
+  displayName: string;
   email: string;
   phone: string;
   city: string;
@@ -29,6 +30,7 @@ const STORAGE_KEY = "expensetracker.profile.v1";
 
 const SEED: Profile = {
   name: "Tanish Shailendrabhai Gol",
+  displayName: "Tanish",
   email: "gol.tanish@gmail.com",
   phone: "",
   city: "Melbourne",
@@ -72,7 +74,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
     () => ({
       ...profile,
       ready,
-      initials: initialsFromName(profile.name),
+      initials: initialsFromName(profile.displayName || profile.name),
       updateProfile: (patch) =>
         setProfile((current) => ({ ...current, ...patch })),
     }),

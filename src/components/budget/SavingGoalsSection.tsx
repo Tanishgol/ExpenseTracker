@@ -10,7 +10,7 @@ import { DatePickerField } from "@/components/ui/DatePickerField";
 import { FormField } from "@/components/ui/FormField";
 import { FormSheet } from "@/components/ui/FormSheet";
 import { ProgressBar } from "@/components/ui/ProgressBar";
-import { AppColors, formatINR } from "@/constants/theme";
+import { formatINR } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
 import { formatDisplayDate, todayISO } from "@/lib/dates";
 import { parseAmount, sanitizeAmount } from "@/lib/money";
@@ -371,7 +371,7 @@ export function SavingGoalsSection() {
               <View style={styles.attentionRow}>
                 {attention.map((r) => {
                   const tone =
-                    r.status === "overdue" ? colors.red : AppColors.orange;
+                    r.status === "overdue" ? colors.red : colors.orange;
                   const text =
                     r.status === "overdue"
                       ? "overdue"
@@ -754,7 +754,7 @@ function GoalRow({
       : status === "overdue"
         ? colors.red
         : status === "soon"
-          ? AppColors.orange
+          ? colors.orange
           : colors.muted;
   const right = status === "done" ? "Done" : `${formatINR(remaining)} to go`;
 

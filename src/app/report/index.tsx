@@ -3,841 +3,436 @@ import { AppCard } from "@/components/ui/AppCard";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import {
+  EXPENSE_CATEGORY_GUIDE,
+  type ExpenseCategoryGuide,
+} from "@/constants/categories";
+import {
   AppSpacing,
   BottomTabInset,
+  colorWithAlpha,
   formatINR,
-  getBudgetColor,
   getCategoryColor,
 } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
-import {
-  currentMonthKey,
-  daysBetweenInclusive,
-  formatDisplayDate,
-  formatMonthLabel,
-  shiftMonthKey,
-} from "@/lib/dates";
-import {
-  REPORT_PERIODS,
-  buildInsights,
-  groupByCategory,
-  inRange,
-  percentChange,
-  periodRange,
-  previousRange,
-  summarize,
-  type ReportPeriodId,
-} from "@/lib/reports";
-import { useMonthlyBudget } from "@/store/budget";
+import { currentMonthKey } from "@/lib/dates";
 import { useProfile } from "@/store/profile";
 import { useTransactions } from "@/store/transactions";
+import { router, type Href } from "expo-router";
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import Svg, { Circle } from "react-native-svg";
+import Svg, { Circle, Path } from "react-native-svg";
 
-type Tab = "spending" | "income" | "trends" | "insights";
+type Sort = "guide" | "used" | "spend";
 
-const TABS: { key: Tab; label: string }[] = [
-  { key: "spending", label: "Spending" },
-  { key: "income", label: "Income" },
-  { key: "trends", label: "Trends" },
-  { key: "insights", label: "Insights" },
+const SORTS: { key: Sort; label: string }[] = [
+  { key: "guide", label: "Guide order" },
+  { key: "used", label: "Most used" },
+  { key: "spend", label: "This month" },
 ];
 
-const TOP_N = 5;
-const TREND_MONTHS = 6;
-const TREND_BAR_HEIGHT = 140;
+const plural = (n: number, one: string, many = `${one}s`) =>
+  `${n} ${n === 1 ? one : many}`;
 
-type Slice = { name: string; amount: number; share: number; color: string };
+// Typical expenses that contain the search text.
+function hitsFor(typical: readonly string[], q: string) {
+  if (!q) return [];
+  return typical.filter((item) => item.toLowerCase().includes(q));
+}
 
-export default function ReportScreen() {
+export default function CategoryInformationScreen() {
   const colors = useAppColors();
   const { transactions } = useTransactions();
   const { hideBalances } = useProfile();
-  const thisMonth = useMonthlyBudget();
-  const [period, setPeriod] = useState<ReportPeriodId>("this_month");
-  const [tab, setTab] = useState<Tab>("spending");
-  const [trendIndex, setTrendIndex] = useState(TREND_MONTHS - 1);
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<Sort>("guide");
+  const [openName, setOpenName] = useState<string | null>(null);
 
   const money = (value: number) => (hideBalances ? "••••••" : formatINR(value));
 
-  const range = periodRange(period);
-  const prior = range ? previousRange(range) : null;
+  // Transaction counts are all-time; amounts are for the current month.
+  const monthKey = currentMonthKey();
+  const counts: Record<string, number> = {};
+  const monthSpent: Record<string, number> = {};
+  let monthTotal = 0;
+  for (const tx of transactions) {
+    if (tx.type !== "expense") continue;
+    counts[tx.category] = (counts[tx.category] ?? 0) + 1;
+    if (tx.date.startsWith(monthKey)) {
+      monthSpent[tx.category] = (monthSpent[tx.category] ?? 0) + tx.amount;
+      monthTotal += tx.amount;
+    }
+  }
 
-  const currentTx = transactions.filter((tx) => inRange(tx.date, range));
-  const priorTx = prior
-    ? transactions.filter((tx) => inRange(tx.date, prior))
-    : [];
+  let top: { name: string; spent: number } | null = null;
+  for (const guide of EXPENSE_CATEGORY_GUIDE) {
+    const spent = monthSpent[guide.name] ?? 0;
+    if (spent > (top?.spent ?? 0)) top = { name: guide.name, spent };
+  }
+  const usedThisMonth = EXPENSE_CATEGORY_GUIDE.filter(
+    (g) => (monthSpent[g.name] ?? 0) > 0,
+  ).length;
 
-  const current = summarize(currentTx);
-  const previous = summarize(priorTx);
-  const expenseCats = groupByCategory(currentTx, "expense");
-  const incomeCats = groupByCategory(currentTx, "income");
-
-  const days = range
-    ? daysBetweenInclusive(range.start, range.end)
-    : Math.max(current.count, 1);
-  const dailySpend = current.expenses / days;
-
-  const recurringSpend = currentTx
-    .filter((tx) => tx.type === "expense" && tx.recurringId)
-    .reduce((sum, tx) => sum + tx.amount, 0);
-  const recurringShare =
-    current.expenses > 0 ? (recurringSpend / current.expenses) * 100 : 0;
-
-  const topExpenses = currentTx
-    .filter((tx) => tx.type === "expense")
-    .sort((a, b) => b.amount - a.amount)
-    .slice(0, 5);
-
-  const insights = buildInsights(
-    current,
-    expenseCats,
-    formatINR(dailySpend),
-    recurringShare,
+  const q = query.trim().toLowerCase();
+  const rows = EXPENSE_CATEGORY_GUIDE.map((guide) => ({
+    guide,
+    count: counts[guide.name] ?? 0,
+    spent: monthSpent[guide.name] ?? 0,
+    hits: hitsFor(guide.typical, q),
+  })).filter(
+    (r) =>
+      !q ||
+      r.guide.name.toLowerCase().includes(q) ||
+      r.guide.description.toLowerCase().includes(q) ||
+      r.hits.length > 0,
   );
+  if (sort === "used") rows.sort((a, b) => b.count - a.count);
+  if (sort === "spend") rows.sort((a, b) => b.spent - a.spent);
 
-  const budget = thisMonth.monthlyBudget;
-  const showBudget = period === "this_month" && budget > 0;
-  const budgetUsed = showBudget ? (thisMonth.spent / budget) * 100 : 0;
+  const onSearch = (value: string) => {
+    setQuery(value);
+    const next = value.trim().toLowerCase();
+    if (!next) return;
+    // Open the first category that lists the searched expense.
+    const first = EXPENSE_CATEGORY_GUIDE.find(
+      (g) => hitsFor(g.typical, next).length > 0,
+    );
+    if (first) setOpenName(first.name);
+  };
 
-  // Spending slices: top 5 categories plus "Other".
-  const spendTop = expenseCats.slice(0, TOP_N);
-  const spendOther = expenseCats
-    .slice(TOP_N)
-    .reduce((sum, c) => sum + c.amount, 0);
-  const slices: Slice[] = [
-    ...spendTop.map((c) => ({
-      name: c.name,
-      amount: c.amount,
-      color: getCategoryColor(c.name, colors),
-    })),
-    ...(spendOther > 0
-      ? [{ name: "Other", amount: spendOther, color: colors.muted }]
-      : []),
-  ].map((s) => ({
-    ...s,
-    share: current.expenses > 0 ? s.amount / current.expenses : 0,
-  }));
+  const cycleSort = () => {
+    const index = SORTS.findIndex((s) => s.key === sort);
+    setSort(SORTS[(index + 1) % SORTS.length].key);
+  };
 
-  // Trends: last 6 calendar months, independent of the selected period.
-  const trend = Array.from({ length: TREND_MONTHS }, (_, i) => {
-    const key = shiftMonthKey(currentMonthKey(), i - (TREND_MONTHS - 1));
-    const inMonth = transactions.filter((tx) => tx.date.startsWith(key));
-    return {
-      key,
-      label: formatMonthLabel(key).slice(0, 3),
-      income: inMonth
-        .filter((tx) => tx.type === "income")
-        .reduce((sum, tx) => sum + tx.amount, 0),
-      expense: inMonth
-        .filter((tx) => tx.type === "expense")
-        .reduce((sum, tx) => sum + tx.amount, 0),
-    };
-  });
-  const trendMax = Math.max(1, ...trend.flatMap((m) => [m.income, m.expense]));
-  const trendPick = trend[Math.min(trendIndex, trend.length - 1)];
-  const trendAvg = trend.reduce((sum, m) => sum + m.expense, 0) / trend.length;
+  const openCategory = (category: string) => {
+    router.push(
+      `/transaction?category=${encodeURIComponent(category)}` as Href,
+    );
+  };
 
-  const incomeChange = percentChange(current.income, previous.income);
-  const expenseChange = percentChange(current.expenses, previous.expenses);
+  const sortLabel = SORTS.find((s) => s.key === sort)?.label;
 
   return (
     <View style={[styles.page, { backgroundColor: colors.bgApp }]}>
       <SafeAreaView edges={["left", "right"]} style={styles.safeArea}>
         <ScrollView
           contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}
         >
-          <ThemedText style={[styles.title, { color: colors.text }]}>
-            Reports
-          </ThemedText>
+          <View style={styles.heading}>
+            <ThemedText style={[styles.title, { color: colors.text }]}>
+              Expense Categories
+            </ThemedText>
+            <ThemedText style={[styles.subtitle, { color: colors.muted }]}>
+              Find where each expense belongs
+            </ThemedText>
+          </View>
 
-          {/* Period chips */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.periodRow}
-          >
-            {REPORT_PERIODS.map((item) => {
-              const selected = period === item.id;
-              return (
-                <Pressable
-                  key={item.id}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected }}
-                  onPress={() => setPeriod(item.id)}
-                  style={[
-                    styles.periodChip,
-                    {
-                      backgroundColor: selected ? colors.green : colors.bgInner,
-                      borderColor: selected ? colors.green : colors.grid,
-                    },
-                  ]}
-                >
-                  <ThemedText
-                    style={{
-                      color: selected ? colors.onAccent : colors.text,
-                      fontWeight: "700",
-                      fontSize: 13,
-                    }}
-                  >
-                    {item.label}
-                  </ThemedText>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-          <ThemedText style={[styles.meta, { color: colors.muted }]}>
-            {range
-              ? `${formatDisplayDate(range.start)} – ${formatDisplayDate(range.end)}`
-              : "Every stored transaction"}
-          </ThemedText>
-
-          {/* Summary: one number first */}
+          {/* Summary */}
           <AppCard style={styles.hero}>
-            <View style={styles.heroCopy}>
-              <ThemedText style={[styles.caption, { color: colors.muted }]}>
-                {current.net < 0 ? "Overspent" : "Saved"}
-              </ThemedText>
-              <ThemedText
-                style={[
-                  styles.heroValue,
-                  { color: current.net < 0 ? colors.red : colors.green },
-                ]}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.7}
-              >
-                {money(Math.abs(current.net))}
-              </ThemedText>
-              <ThemedText style={[styles.meta, { color: colors.muted }]}>
-                {current.income > 0
-                  ? `${Math.round(current.savingsRate)}% of income kept · `
-                  : ""}
-                {money(Math.round(dailySpend))} per day · {current.count}{" "}
-                {current.count === 1 ? "transaction" : "transactions"}
-              </ThemedText>
-            </View>
-
-            <View style={[styles.divider, { backgroundColor: colors.grid }]} />
-
-            <View style={styles.splitRow}>
-              <View
-                accessible
-                accessibilityLabel={`Income ${money(current.income)}`}
-                style={styles.splitCell}
-              >
-                <ThemedText style={[styles.caption, { color: colors.muted }]}>
-                  Income
-                </ThemedText>
-                <ThemedText
-                  style={[styles.splitValue, { color: colors.green }]}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.75}
-                >
-                  {money(current.income)}
-                </ThemedText>
-                {range ? <Delta value={incomeChange} goodWhenUp /> : null}
-              </View>
-              <View
-                accessible
-                accessibilityLabel={`Expenses ${money(current.expenses)}`}
-                style={styles.splitCell}
-              >
-                <ThemedText style={[styles.caption, { color: colors.muted }]}>
-                  Expenses
-                </ThemedText>
-                <ThemedText
-                  style={[styles.splitValue, { color: colors.orange }]}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.75}
-                >
-                  {money(current.expenses)}
-                </ThemedText>
-                {range ? (
-                  <Delta value={expenseChange} goodWhenUp={false} />
-                ) : null}
-              </View>
-            </View>
-            {range ? (
-              <ThemedText style={[styles.meta, { color: colors.muted }]}>
-                Changes compare with the previous period.
-              </ThemedText>
-            ) : null}
-
-            {showBudget ? (
-              <>
-                <View
-                  style={[styles.divider, { backgroundColor: colors.grid }]}
-                />
-                <View style={styles.budgetHead}>
-                  <ThemedText style={[styles.caption, { color: colors.muted }]}>
-                    Budget this month
-                  </ThemedText>
-                  <ThemedText
-                    style={[
-                      styles.meta,
-                      {
-                        color:
-                          thisMonth.remaining < 0 ? colors.red : colors.muted,
-                        fontWeight: "700",
-                      },
-                    ]}
-                  >
-                    {Math.round(budgetUsed)}% used ·{" "}
-                    {thisMonth.remaining < 0
-                      ? `${money(Math.abs(thisMonth.remaining))} over`
-                      : `${money(thisMonth.remaining)} left`}
-                  </ThemedText>
-                </View>
-                <View
-                  accessible
-                  accessibilityRole="progressbar"
-                  accessibilityLabel="Monthly budget"
-                  accessibilityValue={{
-                    min: 0,
-                    max: 100,
-                    now: Math.min(100, Math.round(budgetUsed)),
-                  }}
-                >
-                  <ProgressBar
-                    percentage={budgetUsed}
-                    color={getBudgetColor(budgetUsed)}
-                    height={8}
-                  />
-                </View>
-              </>
-            ) : null}
+            <ThemedText style={[styles.caption, { color: colors.muted }]}>
+              Spent this month
+            </ThemedText>
+            <ThemedText
+              style={[styles.heroValue, { color: colors.text }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.7}
+            >
+              {money(monthTotal)}
+            </ThemedText>
+            <ThemedText style={[styles.meta, { color: colors.muted }]}>
+              {top
+                ? `${top.name} leads at ${Math.round((top.spent / monthTotal) * 100)}% · ${usedThisMonth} of ${EXPENSE_CATEGORY_GUIDE.length} categories used`
+                : "No expenses recorded this month"}
+            </ThemedText>
           </AppCard>
 
-          {/* Segmented control */}
+          {/* Search */}
           <View
             style={[
-              styles.segment,
+              styles.search,
               { backgroundColor: colors.bgInner, borderColor: colors.grid },
             ]}
           >
-            {TABS.map(({ key, label }) => {
-              const active = tab === key;
-              return (
-                <Pressable
-                  key={key}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: active }}
-                  onPress={() => setTab(key)}
-                  style={[
-                    styles.segmentItem,
-                    active && { backgroundColor: colors.incomeTint },
-                  ]}
-                >
-                  <ThemedText
-                    style={[
-                      styles.segmentText,
-                      { color: active ? colors.green : colors.muted },
-                    ]}
-                    numberOfLines={1}
-                  >
-                    {label}
-                  </ThemedText>
-                </Pressable>
-              );
-            })}
+            <Svg width={18} height={18} viewBox="0 0 24 24" fill="none">
+              <Circle
+                cx={11}
+                cy={11}
+                r={7}
+                stroke={colors.muted}
+                strokeWidth={2}
+              />
+              <Path
+                d="M20 20l-3.5-3.5"
+                stroke={colors.muted}
+                strokeWidth={2}
+                strokeLinecap="round"
+              />
+            </Svg>
+            <TextInput
+              value={query}
+              onChangeText={onSearch}
+              placeholder="Search, e.g. coffee or rent"
+              placeholderTextColor={colors.muted}
+              autoCorrect={false}
+              autoCapitalize="none"
+              returnKeyType="search"
+              accessibilityLabel="Search categories and expenses"
+              style={[styles.searchInput, { color: colors.text }]}
+            />
+            {query ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Clear search"
+                onPress={() => setQuery("")}
+                hitSlop={10}
+              >
+                <ThemedText style={{ color: colors.muted, fontSize: 16 }}>
+                  ✕
+                </ThemedText>
+              </Pressable>
+            ) : null}
           </View>
 
-          {/* ---------------- Spending ---------------- */}
-          {tab === "spending" ? (
-            slices.length === 0 ? (
-              <Empty text="No expenses recorded in this period." />
-            ) : (
-              <>
-                <AppCard style={styles.donutCard}>
-                  <View style={styles.donutCopy}>
-                    <ThemedText
-                      style={[styles.caption, { color: colors.muted }]}
-                    >
-                      Top category
-                    </ThemedText>
-                    <ThemedText
-                      style={[styles.donutName, { color: colors.text }]}
-                      numberOfLines={1}
-                    >
-                      {slices[0].name}
-                    </ThemedText>
-                    <ThemedText style={[styles.meta, { color: colors.muted }]}>
-                      {Math.round(slices[0].share * 100)}% of spending ·{" "}
-                      {expenseCats.length}{" "}
-                      {expenseCats.length === 1 ? "category" : "categories"}
-                    </ThemedText>
-                  </View>
-                  <Donut slices={slices} />
-                </AppCard>
+          {/* Count and sort */}
+          <View style={styles.controls}>
+            <ThemedText style={[styles.meta, { color: colors.muted }]}>
+              {q
+                ? plural(rows.length, "result")
+                : plural(rows.length, "category", "categories")}
+            </ThemedText>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Sort: ${sortLabel}. Tap to change.`}
+              onPress={cycleSort}
+              style={[
+                styles.sortPill,
+                { backgroundColor: colors.bgInner, borderColor: colors.grid },
+              ]}
+            >
+              <ThemedText style={[styles.sortText, { color: colors.muted }]}>
+                Sort: {sortLabel}
+              </ThemedText>
+            </Pressable>
+          </View>
 
-                <AppCard style={styles.listCard}>
-                  {slices.map((s, index) => (
-                    <View
-                      key={s.name}
-                      accessible
-                      accessibilityLabel={`${s.name}, ${money(s.amount)}, ${Math.round(s.share * 100)} percent of spending`}
-                      style={[
-                        styles.listRow,
-                        index < slices.length - 1 && {
-                          borderBottomWidth: StyleSheet.hairlineWidth,
-                          borderBottomColor: colors.grid,
-                        },
-                      ]}
-                    >
-                      <View
-                        style={[styles.dot, { backgroundColor: s.color }]}
-                      />
-                      {s.name !== "Other" ? (
-                        <CategoryIcon
-                          category={s.name}
-                          size={12}
-                          boxSize={26}
-                        />
-                      ) : null}
-                      <ThemedText
-                        style={[styles.rowName, { color: colors.text }]}
-                        numberOfLines={1}
-                      >
-                        {s.name}
-                      </ThemedText>
-                      <ThemedText
-                        style={[styles.rowAmount, { color: colors.text }]}
-                      >
-                        {money(s.amount)}
-                      </ThemedText>
-                      <ThemedText
-                        style={[styles.rowShare, { color: colors.muted }]}
-                      >
-                        {Math.round(s.share * 100)}%
-                      </ThemedText>
-                    </View>
-                  ))}
-                </AppCard>
-
-                {topExpenses.length > 0 ? (
-                  <AppCard style={styles.listCard}>
-                    <ThemedText
-                      style={[styles.heading, { color: colors.text }]}
-                    >
-                      Largest expenses
-                    </ThemedText>
-                    {topExpenses.map((tx, index) => (
-                      <View
-                        key={tx.id}
-                        accessible
-                        accessibilityLabel={`${tx.title}, ${money(tx.amount)}, ${tx.category}`}
-                        style={[
-                          styles.listRow,
-                          index < topExpenses.length - 1 && {
-                            borderBottomWidth: StyleSheet.hairlineWidth,
-                            borderBottomColor: colors.grid,
-                          },
-                        ]}
-                      >
-                        <View style={styles.topCopy}>
-                          <ThemedText
-                            style={{ color: colors.text, fontWeight: "700" }}
-                            numberOfLines={1}
-                          >
-                            {tx.title}
-                          </ThemedText>
-                          <ThemedText
-                            style={[styles.meta, { color: colors.muted }]}
-                            numberOfLines={1}
-                          >
-                            {tx.category} · {formatDisplayDate(tx.date)}
-                          </ThemedText>
-                        </View>
-                        <ThemedText
-                          style={{ color: colors.red, fontWeight: "700" }}
-                        >
-                          -{money(tx.amount)}
-                        </ThemedText>
-                      </View>
-                    ))}
-                  </AppCard>
-                ) : null}
-              </>
-            )
-          ) : null}
-
-          {/* ---------------- Income ---------------- */}
-          {tab === "income" ? (
-            incomeCats.length === 0 ? (
-              <Empty text="No income recorded in this period." />
-            ) : (
-              <AppCard style={styles.listCard}>
-                {incomeCats.map((item, index) => {
-                  const share =
-                    current.income > 0
-                      ? (item.amount / current.income) * 100
-                      : 0;
-                  return (
-                    <View
-                      key={item.name}
-                      accessible
-                      accessibilityLabel={`${item.name}, ${money(item.amount)}, ${Math.round(share)} percent of income`}
-                      style={[
-                        styles.barRow,
-                        index < incomeCats.length - 1 && {
-                          borderBottomWidth: StyleSheet.hairlineWidth,
-                          borderBottomColor: colors.grid,
-                        },
-                      ]}
-                    >
-                      <View style={styles.barRowTop}>
-                        <CategoryIcon
-                          category={item.name}
-                          size={12}
-                          boxSize={26}
-                        />
-                        <ThemedText
-                          style={[styles.rowName, { color: colors.text }]}
-                          numberOfLines={1}
-                        >
-                          {item.name}
-                        </ThemedText>
-                        <ThemedText
-                          style={[styles.rowAmount, { color: colors.green }]}
-                        >
-                          {money(item.amount)}
-                        </ThemedText>
-                        <ThemedText
-                          style={[styles.rowShare, { color: colors.muted }]}
-                        >
-                          {Math.round(share)}%
-                        </ThemedText>
-                      </View>
-                      <ProgressBar
-                        percentage={share}
-                        color={colors.green}
-                        height={6}
-                      />
-                    </View>
-                  );
-                })}
-              </AppCard>
-            )
-          ) : null}
-
-          {/* ---------------- Trends ---------------- */}
-          {tab === "trends" ? (
-            <>
-              <AppCard style={styles.trendCard}>
-                <View style={styles.trendHeader}>
-                  <ThemedText style={[styles.heading, { color: colors.text }]}>
-                    Last {TREND_MONTHS} months
-                  </ThemedText>
-                  <View style={styles.legendInline}>
-                    <View style={styles.legendItem}>
-                      <View
-                        style={[styles.dot, { backgroundColor: colors.green }]}
-                      />
-                      <ThemedText
-                        style={[styles.meta, { color: colors.muted }]}
-                      >
-                        Income
-                      </ThemedText>
-                    </View>
-                    <View style={styles.legendItem}>
-                      <View
-                        style={[styles.dot, { backgroundColor: colors.orange }]}
-                      />
-                      <ThemedText
-                        style={[styles.meta, { color: colors.muted }]}
-                      >
-                        Expenses
-                      </ThemedText>
-                    </View>
-                  </View>
-                </View>
-
-                <View style={styles.trendReadout}>
+          {/* Category list */}
+          <AppCard style={styles.listCard}>
+            {rows.length === 0 ? (
+              <View style={styles.emptyBox}>
+                <ThemedText
+                  style={{ color: colors.muted, textAlign: "center" }}
+                >
+                  Nothing matches “{query.trim()}”.
+                </ThemedText>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setQuery("")}
+                  hitSlop={8}
+                >
                   <ThemedText
-                    style={[styles.readoutMonth, { color: colors.text }]}
+                    style={{ color: colors.green, fontWeight: "700" }}
                   >
-                    {trendPick.label}
+                    Clear search
                   </ThemedText>
-                  <ThemedText style={[styles.meta, { color: colors.green }]}>
-                    Income {money(trendPick.income)}
-                  </ThemedText>
-                  <ThemedText style={[styles.meta, { color: colors.orange }]}>
-                    Expenses {money(trendPick.expense)}
-                  </ThemedText>
-                </View>
-
-                <View style={styles.trendChart}>
-                  {trend.map((m, i) => {
-                    const picked = i === trendIndex;
-                    return (
-                      <Pressable
-                        key={m.key}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: picked }}
-                        accessibilityLabel={`${m.label}, income ${money(m.income)}, expenses ${money(m.expense)}`}
-                        onPress={() => setTrendIndex(i)}
-                        style={[
-                          styles.trendCol,
-                          picked && { backgroundColor: colors.bgInner },
-                        ]}
-                      >
-                        <View style={styles.trendBars}>
-                          <View
-                            style={[
-                              styles.trendBar,
-                              {
-                                height: Math.max(
-                                  m.income > 0 ? 3 : 0,
-                                  (m.income / trendMax) * TREND_BAR_HEIGHT,
-                                ),
-                                backgroundColor: colors.green,
-                              },
-                            ]}
-                          />
-                          <View
-                            style={[
-                              styles.trendBar,
-                              {
-                                height: Math.max(
-                                  m.expense > 0 ? 3 : 0,
-                                  (m.expense / trendMax) * TREND_BAR_HEIGHT,
-                                ),
-                                backgroundColor: colors.orange,
-                              },
-                            ]}
-                          />
-                        </View>
-                        <ThemedText
-                          style={[
-                            styles.trendLabel,
-                            {
-                              color: picked ? colors.text : colors.muted,
-                              fontWeight: picked ? "700" : "500",
-                            },
-                          ]}
-                        >
-                          {m.label}
-                        </ThemedText>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </AppCard>
-
-              <AppCard style={styles.statCard}>
-                <View style={styles.splitCell}>
-                  <ThemedText style={[styles.caption, { color: colors.muted }]}>
-                    Avg. monthly spend
-                  </ThemedText>
-                  <ThemedText
-                    style={[styles.splitValue, { color: colors.text }]}
-                  >
-                    {money(Math.round(trendAvg))}
-                  </ThemedText>
-                </View>
-                <View style={styles.splitCell}>
-                  <ThemedText style={[styles.caption, { color: colors.muted }]}>
-                    This month vs avg.
-                  </ThemedText>
-                  <Delta
-                    value={percentChange(
-                      trend[trend.length - 1].expense,
-                      trendAvg,
-                    )}
-                    goodWhenUp={false}
-                  />
-                </View>
-              </AppCard>
-            </>
-          ) : null}
-
-          {/* ---------------- Insights ---------------- */}
-          {tab === "insights" ? (
-            <>
-              {recurringSpend > 0 ? (
-                <AppCard style={styles.statCard}>
-                  <View style={styles.splitCell}>
-                    <ThemedText
-                      style={[styles.caption, { color: colors.muted }]}
-                    >
-                      Recurring expenses
-                    </ThemedText>
-                    <ThemedText
-                      style={[styles.splitValue, { color: colors.text }]}
-                    >
-                      {money(recurringSpend)}
-                    </ThemedText>
-                  </View>
-                  <View style={styles.splitCell}>
-                    <ThemedText
-                      style={[styles.caption, { color: colors.muted }]}
-                    >
-                      Share of spending
-                    </ThemedText>
-                    <ThemedText
-                      style={[styles.splitValue, { color: colors.text }]}
-                    >
-                      {Math.round(recurringShare)}%
-                    </ThemedText>
-                  </View>
-                </AppCard>
-              ) : null}
-
-              {insights.length === 0 ? (
-                <Empty text="No insights for this period yet." />
-              ) : (
-                insights.map((item) => {
-                  const tone =
-                    item.tone === "ok"
-                      ? colors.green
-                      : item.tone === "warn"
-                        ? colors.red
-                        : colors.blue;
-                  const tint =
-                    item.tone === "ok"
-                      ? colors.incomeTint
-                      : item.tone === "warn"
-                        ? colors.redTint
-                        : colors.bgInner;
-                  return (
-                    <View
-                      key={item.title}
-                      accessible
-                      accessibilityLabel={`${item.title}. ${item.detail}`}
-                      style={[
-                        styles.insight,
-                        {
-                          backgroundColor: tint,
-                          borderColor: colors.grid,
-                          borderLeftColor: tone,
-                        },
-                      ]}
-                    >
-                      <ThemedText
-                        style={{ color: colors.text, fontWeight: "700" }}
-                      >
-                        {item.title}
-                      </ThemedText>
-                      <ThemedText style={{ color: colors.muted }}>
-                        {item.detail}
-                      </ThemedText>
-                    </View>
-                  );
-                })
-              )}
-            </>
-          ) : null}
+                </Pressable>
+              </View>
+            ) : (
+              rows.map(({ guide, count, spent, hits }, index) => (
+                <CategoryItem
+                  key={guide.name}
+                  guide={guide}
+                  count={count}
+                  spent={spent}
+                  share={monthTotal > 0 ? (spent / monthTotal) * 100 : 0}
+                  hits={hits}
+                  expanded={openName === guide.name}
+                  last={index === rows.length - 1}
+                  money={money}
+                  onToggle={() =>
+                    setOpenName((current) =>
+                      current === guide.name ? null : guide.name,
+                    )
+                  }
+                  onView={() => openCategory(guide.name)}
+                />
+              ))
+            )}
+          </AppCard>
         </ScrollView>
       </SafeAreaView>
     </View>
   );
 }
 
-function Delta({
-  value,
-  goodWhenUp,
+function CategoryItem({
+  guide,
+  count,
+  spent,
+  share,
+  hits,
+  expanded,
+  last,
+  money,
+  onToggle,
+  onView,
 }: {
-  value: number | null;
-  goodWhenUp: boolean;
+  guide: ExpenseCategoryGuide;
+  count: number;
+  spent: number;
+  share: number;
+  hits: string[];
+  expanded: boolean;
+  last: boolean;
+  money: (value: number) => string;
+  onToggle: () => void;
+  onView: () => void;
 }) {
   const colors = useAppColors();
-  if (value == null) {
-    return (
-      <ThemedText style={[styles.meta, { color: colors.muted }]}>
-        No prior data
-      </ThemedText>
-    );
-  }
-  const rounded = Math.round(value);
-  if (rounded === 0) {
-    return (
-      <ThemedText style={[styles.meta, { color: colors.muted }]}>
-        No change
-      </ThemedText>
-    );
-  }
-  const up = value > 0;
-  const good = up === goodWhenUp;
-  return (
-    <ThemedText
-      style={[
-        styles.meta,
-        { color: good ? colors.green : colors.red, fontWeight: "700" },
-      ]}
-    >
-      {up ? "▲" : "▼"} {Math.abs(rounded)}%
-    </ThemedText>
-  );
-}
+  const accent = getCategoryColor(guide.name, colors);
+  const sub =
+    hits.length > 0
+      ? `Matches: ${hits.slice(0, 2).join(", ")}${hits.length > 2 ? "…" : ""}`
+      : plural(count, "transaction");
+  const label = `${guide.name}, ${plural(count, "transaction")}, ${
+    spent > 0 ? `${money(spent)} this month` : "nothing spent this month"
+  }`;
 
-function Donut({
-  slices,
-  size = 108,
-  stroke = 16,
-}: {
-  slices: Slice[];
-  size?: number;
-  stroke?: number;
-}) {
-  const colors = useAppColors();
-  const r = (size - stroke) / 2;
-  const c = 2 * Math.PI * r;
-  const gap = slices.length > 1 ? 2 : 0;
-  const offsets = slices.map(
-    (_, i) => slices.slice(0, i).reduce((sum, s) => sum + s.share, 0) * c,
-  );
   return (
     <View
-      accessible
-      accessibilityLabel="Spending by category chart"
-      style={{ width: size, height: size }}
+      style={[
+        styles.item,
+        !last && {
+          borderBottomWidth: StyleSheet.hairlineWidth,
+          borderBottomColor: colors.grid,
+        },
+      ]}
     >
-      <Svg width={size} height={size}>
-        <Circle
-          cx={size / 2}
-          cy={size / 2}
-          r={r}
-          stroke={colors.grid}
-          strokeWidth={stroke}
-          fill="none"
-        />
-        {slices.map((s, i) => {
-          const dash = Math.max(0, s.share * c - gap);
-          return (
-            <Circle
-              key={s.name}
-              cx={size / 2}
-              cy={size / 2}
-              r={r}
-              stroke={s.color}
-              strokeWidth={stroke}
-              fill="none"
-              strokeDasharray={`${dash} ${c - dash}`}
-              strokeDashoffset={-offsets[i]}
-              rotation={-90}
-              origin={`${size / 2}, ${size / 2}`}
-            />
-          );
-        })}
-      </Svg>
-    </View>
-  );
-}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ expanded }}
+        onPress={onToggle}
+        style={styles.itemHead}
+      >
+        <CategoryIcon category={guide.name} size={16} boxSize={36} />
+        <View style={styles.itemCopy}>
+          <ThemedText
+            style={[styles.itemName, { color: colors.text }]}
+            numberOfLines={1}
+          >
+            {guide.name}
+          </ThemedText>
+          <ThemedText
+            style={[
+              styles.sub,
+              { color: hits.length > 0 ? accent : colors.muted },
+            ]}
+            numberOfLines={1}
+          >
+            {sub}
+          </ThemedText>
+        </View>
+        <View style={styles.itemRight}>
+          <ThemedText
+            style={[
+              styles.amount,
+              { color: spent > 0 ? colors.text : colors.muted },
+            ]}
+          >
+            {spent > 0 ? money(spent) : "–"}
+          </ThemedText>
+          <ThemedText style={[styles.sub, { color: colors.muted }]}>
+            this month
+          </ThemedText>
+        </View>
+        <ThemedText
+          style={[
+            styles.chevron,
+            {
+              color: colors.muted,
+              transform: [{ rotate: expanded ? "90deg" : "0deg" }],
+            },
+          ]}
+        >
+          ›
+        </ThemedText>
+      </Pressable>
 
-function Empty({ text }: { text: string }) {
-  const colors = useAppColors();
-  return (
-    <AppCard style={styles.emptyCard}>
-      <ThemedText style={{ color: colors.muted, textAlign: "center" }}>
-        {text}
-      </ThemedText>
-    </AppCard>
+      {spent > 0 ? (
+        <ProgressBar percentage={share} color={accent} height={4} />
+      ) : null}
+
+      {expanded ? (
+        <View style={styles.panel}>
+          <ThemedText style={[styles.desc, { color: colors.muted }]}>
+            {guide.description}
+          </ThemedText>
+          <ThemedText style={[styles.panelLabel, { color: colors.text }]}>
+            Typical expenses
+          </ThemedText>
+          <View style={styles.chips}>
+            {guide.typical.map((item) => {
+              const hit = hits.includes(item);
+              return (
+                <View
+                  key={item}
+                  style={[
+                    styles.chip,
+                    {
+                      backgroundColor: hit
+                        ? colorWithAlpha(accent, 0.18)
+                        : colors.bgInner,
+                      borderColor: hit ? accent : colors.grid,
+                    },
+                  ]}
+                >
+                  <ThemedText
+                    style={[
+                      styles.chipText,
+                      {
+                        color: hit ? colors.text : colors.muted,
+                        fontWeight: hit ? "700" : "500",
+                      },
+                    ]}
+                  >
+                    {item}
+                  </ThemedText>
+                </View>
+              );
+            })}
+          </View>
+          {count > 0 ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`View ${guide.name} transactions`}
+              onPress={onView}
+              style={[styles.viewButton, { backgroundColor: colors.green }]}
+            >
+              <ThemedText
+                style={[styles.viewButtonText, { color: colors.onAccent }]}
+              >
+                View {plural(count, "transaction")}
+              </ThemedText>
+            </Pressable>
+          ) : (
+            <ThemedText style={[styles.desc, { color: colors.muted }]}>
+              No transactions in this category yet.
+            </ThemedText>
+          )}
+        </View>
+      ) : null}
+    </View>
   );
 }
 
@@ -853,124 +448,78 @@ const styles = StyleSheet.create({
     width: "100%",
     alignSelf: "center",
   },
+  heading: { gap: 4 },
   title: { fontSize: 24, fontWeight: "700" },
+  subtitle: { fontSize: 13, lineHeight: 18 },
 
-  periodRow: { gap: 8, paddingRight: 8 },
-  periodChip: {
+  hero: { padding: 16, gap: 4, borderRadius: 16 },
+  caption: { fontSize: 12, fontWeight: "600" },
+  heroValue: { fontSize: 30, lineHeight: 36, fontWeight: "800" },
+  meta: { fontSize: 12, lineHeight: 16 },
+
+  search: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    minHeight: 46,
+  },
+  searchInput: { flex: 1, fontSize: 15, paddingVertical: 10 },
+
+  controls: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 8,
+  },
+  sortPill: {
     borderWidth: 1,
     borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    minHeight: 38,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    minHeight: 34,
     justifyContent: "center",
   },
+  sortText: { fontSize: 12, fontWeight: "700" },
 
-  hero: { padding: 16, gap: 10, borderRadius: 16 },
-  heroCopy: { gap: 2 },
-  heroValue: { fontSize: 30, lineHeight: 36, fontWeight: "800" },
-  caption: { fontSize: 12, fontWeight: "600" },
-  meta: { fontSize: 12, lineHeight: 16 },
-  divider: { height: StyleSheet.hairlineWidth },
-  splitRow: { flexDirection: "row", gap: 12 },
-  splitCell: { flex: 1, minWidth: 0, gap: 2 },
-  splitValue: { fontSize: 16, fontWeight: "700" },
-  budgetHead: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: 8,
-  },
-
-  segment: {
-    flexDirection: "row",
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: 3,
-    gap: 2,
-  },
-  segmentItem: {
-    flex: 1,
-    minHeight: 38,
-    borderRadius: 9,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 4,
-  },
-  segmentText: { fontSize: 13, fontWeight: "700" },
-
-  donutCard: {
-    padding: 16,
-    borderRadius: 16,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-  },
-  donutCopy: { flex: 1, minWidth: 0, gap: 3 },
-  donutName: { fontSize: 20, lineHeight: 26, fontWeight: "800" },
-
-  heading: { fontSize: 16, fontWeight: "700", paddingTop: 10 },
   listCard: { paddingVertical: 4, paddingHorizontal: 14, borderRadius: 16 },
-  listRow: {
+  emptyBox: { paddingVertical: 24, alignItems: "center", gap: 8 },
+
+  item: { paddingVertical: 12, gap: 8 },
+  itemHead: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    minHeight: 48,
+    gap: 10,
+    minHeight: 44,
   },
-  dot: { width: 8, height: 8, borderRadius: 4 },
-  rowName: { flex: 1, minWidth: 0, fontSize: 14, fontWeight: "600" },
-  rowAmount: { fontSize: 14, fontWeight: "700" },
-  rowShare: { width: 38, textAlign: "right", fontSize: 12 },
-  topCopy: { flex: 1, minWidth: 0 },
+  itemCopy: { flex: 1, minWidth: 0, gap: 1 },
+  itemName: { fontSize: 15, lineHeight: 20, fontWeight: "700" },
+  sub: { fontSize: 12, lineHeight: 16 },
+  itemRight: { alignItems: "flex-end" },
+  amount: { fontSize: 14, fontWeight: "700" },
+  chevron: { fontSize: 22, lineHeight: 24, width: 14, textAlign: "center" },
 
-  barRow: { paddingVertical: 12, gap: 8 },
-  barRowTop: { flexDirection: "row", alignItems: "center", gap: 8 },
-
-  trendCard: { padding: 14, borderRadius: 16, gap: 12 },
-  trendHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: 8,
-  },
-  legendInline: { flexDirection: "row", gap: 12 },
-  legendItem: { flexDirection: "row", alignItems: "center", gap: 5 },
-  trendReadout: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    columnGap: 12,
-    rowGap: 2,
-  },
-  readoutMonth: { fontSize: 13, fontWeight: "700" },
-  trendChart: { flexDirection: "row", gap: 4 },
-  trendCol: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "flex-end",
-    borderRadius: 10,
-    paddingTop: 8,
-    paddingBottom: 6,
-    gap: 6,
-  },
-  trendBars: {
-    height: TREND_BAR_HEIGHT,
-    flexDirection: "row",
-    alignItems: "flex-end",
-    gap: 3,
-  },
-  trendBar: { width: 10, borderRadius: 4 },
-  trendLabel: { fontSize: 12 },
-
-  statCard: { padding: 14, borderRadius: 16, flexDirection: "row", gap: 12 },
-
-  insight: {
+  panel: { gap: 8, paddingTop: 4 },
+  desc: { fontSize: 13, lineHeight: 18 },
+  panelLabel: { fontSize: 12, fontWeight: "700" },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  chip: {
     borderWidth: 1,
-    borderLeftWidth: 4,
-    borderRadius: 12,
-    padding: 12,
-    gap: 4,
+    borderRadius: 999,
+    paddingVertical: 5,
+    paddingHorizontal: 10,
   },
-
-  emptyCard: { padding: 24, borderRadius: 16 },
+  chipText: { fontSize: 12, lineHeight: 16 },
+  viewButton: {
+    alignSelf: "flex-end",
+    minHeight: 40,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 4,
+  },
+  viewButtonText: { fontSize: 13, fontWeight: "700" },
 });

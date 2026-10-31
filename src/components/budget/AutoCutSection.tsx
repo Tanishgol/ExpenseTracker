@@ -12,7 +12,7 @@ import { FormField } from "@/components/ui/FormField";
 import { FormSheet } from "@/components/ui/FormSheet";
 import { SelectMenu } from "@/components/ui/SelectMenu";
 import { EXPENSE_CATEGORIES } from "@/constants/categories";
-import { AppColors, formatINR } from "@/constants/theme";
+import { formatINR } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
 import { formatDisplayDate, todayISO } from "@/lib/dates";
 import { parseAmount, sanitizeAmount } from "@/lib/money";
@@ -358,7 +358,7 @@ export function AutoCutSection() {
                     style={[
                       styles.attentionChip,
                       {
-                        borderColor: AppColors.orange,
+                        borderColor: colors.orange,
                         backgroundColor: colors.bgInner,
                       },
                     ]}
@@ -371,7 +371,7 @@ export function AutoCutSection() {
                     <ThemedText
                       style={[
                         styles.attentionText,
-                        { color: AppColors.orange },
+                        { color: colors.orange },
                       ]}
                     >
                       {r.item.title} · {dueText(r).toLowerCase()}
@@ -656,7 +656,7 @@ function CutRow({
   const dueColor = !isActive
     ? colors.amber
     : soon
-      ? AppColors.orange
+      ? colors.orange
       : colors.muted;
 
   return (

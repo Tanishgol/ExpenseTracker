@@ -1,14 +1,20 @@
-import { createContext, useContext, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo } from "react";
 import { Appearance, useColorScheme as useSystemColorScheme } from "react-native";
 
 import { AppPalettes, type AppPalette } from "@/constants/theme";
+import {
+  useSettings,
+  type ThemePreference,
+} from "@/store/settings";
 
 type ColorScheme = "light" | "dark";
 
 type ThemePreferenceValue = {
   scheme: ColorScheme;
+  preference: ThemePreference;
   colors: AppPalette;
   setScheme: (scheme: ColorScheme) => void;
+  setPreference: (preference: ThemePreference) => void;
   toggleScheme: () => void;
 };
 
@@ -19,26 +25,34 @@ export function ThemePreferenceProvider({
 }: {
   children: React.ReactNode;
 }) {
+  const { themePreference, setThemePreference, ready } = useSettings();
   const systemScheme = useSystemColorScheme();
-  const [override, setOverride] = useState<ColorScheme | null>("dark");
   const scheme: ColorScheme =
-    override ?? (systemScheme === "dark" ? "dark" : "light");
+    themePreference === "system"
+      ? systemScheme === "dark"
+        ? "dark"
+        : "light"
+      : themePreference;
+
+  useEffect(() => {
+    if (!ready) return;
+    const setNativeScheme = Appearance.setColorScheme as
+      | ((scheme: "light" | "dark" | null) => void)
+      | undefined;
+    setNativeScheme?.(themePreference === "system" ? null : themePreference);
+  }, [ready, themePreference]);
 
   const value = useMemo<ThemePreferenceValue>(
     () => ({
       scheme,
+      preference: themePreference,
       colors: AppPalettes[scheme],
-      setScheme: (next) => {
-        setOverride(next);
-        Appearance.setColorScheme?.(next);
-      },
-      toggleScheme: () => {
-        const next = scheme === "dark" ? "light" : "dark";
-        setOverride(next);
-        Appearance.setColorScheme?.(next);
-      },
+      setScheme: (next) => setThemePreference(next),
+      setPreference: setThemePreference,
+      toggleScheme: () =>
+        setThemePreference(scheme === "dark" ? "light" : "dark"),
     }),
-    [scheme],
+    [scheme, setThemePreference, themePreference],
   );
 
   return (

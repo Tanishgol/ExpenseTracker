@@ -121,7 +121,8 @@ export default function HomeScreen() {
     }))
     .sort((a, b) => b.percent - a.percent || b.spent - a.spent)
     .slice(0, 3);
-  const { name, hideBalances } = useProfile();
+  const { name, displayName, hideBalances } = useProfile();
+  const greetingName = displayName.trim() || name.trim().split(/\s+/)[0] || name;
   const money = (value: number) => (hideBalances ? "••••••" : formatINR(value));
   const monthBalance = budgetMonth.income - budgetMonth.spent;
   const lastBalance = lastMonth.income - lastMonth.spent;
@@ -155,7 +156,7 @@ export default function HomeScreen() {
               Dashboard, Welcome back
             </ThemedText>
             <ThemedText style={[styles.welcomeName, { color: colors.green }]}>
-              {name}
+              {greetingName}
             </ThemedText>
             <ThemedText
               style={[styles.welcomeSubtitle, { color: colors.muted }]}

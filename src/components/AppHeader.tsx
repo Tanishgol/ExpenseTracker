@@ -50,7 +50,7 @@ function MoonIcon({ color }: { color: string }) {
 export function AppHeader() {
   const colors = useAppColors();
   const { initials } = useProfile();
-  const { scheme, setScheme } = useThemePreference();
+  const { preference, setScheme } = useThemePreference();
   const [menuOpen, setMenuOpen] = useState(false);
   const { width } = useWindowDimensions();
   const compact = width < 380;
@@ -91,27 +91,27 @@ export function AppHeader() {
             <TouchableOpacity
               style={[
                 styles.toggleButton,
-                scheme === "light" && { backgroundColor: colors.bgCard },
+                preference === "light" && { backgroundColor: colors.bgCard },
               ]}
               onPress={() => setScheme("light")}
               accessibilityRole="button"
               accessibilityLabel="Switch to light mode"
             >
               <SunIcon
-                color={scheme === "light" ? colors.amber : colors.muted}
+                color={preference === "light" ? colors.amber : colors.muted}
               />
             </TouchableOpacity>
             <TouchableOpacity
               style={[
                 styles.toggleButton,
-                scheme === "dark" && { backgroundColor: colors.bgCard },
+                preference === "dark" && { backgroundColor: colors.bgCard },
               ]}
               onPress={() => setScheme("dark")}
               accessibilityRole="button"
               accessibilityLabel="Switch to dark mode"
             >
               <MoonIcon
-                color={scheme === "dark" ? colors.blue : colors.muted}
+                color={preference === "dark" ? colors.blue : colors.muted}
               />
             </TouchableOpacity>
           </View>

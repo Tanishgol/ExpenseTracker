@@ -32,6 +32,7 @@ export default function ProfileScreen() {
   const [editorOpen, setEditorOpen] = useState(false);
   const [draft, setDraft] = useState({
     name: profile.name,
+    displayName: profile.displayName,
     email: profile.email,
     phone: profile.phone,
     city: profile.city,
@@ -42,6 +43,7 @@ export default function ProfileScreen() {
   const openEditor = () => {
     setDraft({
       name: profile.name,
+      displayName: profile.displayName,
       email: profile.email,
       phone: profile.phone,
       city: profile.city,
@@ -63,6 +65,7 @@ export default function ProfileScreen() {
     }
     profile.updateProfile({
       name: draft.name.trim(),
+      displayName: draft.displayName.trim(),
       email: draft.email.trim(),
       phone: draft.phone.trim(),
       city: draft.city.trim(),
@@ -284,6 +287,15 @@ export default function ProfileScreen() {
             }}
             placeholder="Your name"
             error={Boolean(errors.name)}
+          />
+        </FormField>
+        <FormField label="Display name">
+          <TextField
+            value={draft.displayName}
+            onChange={(value) =>
+              setDraft((current) => ({ ...current, displayName: value }))
+            }
+            placeholder="Shown on the dashboard"
           />
         </FormField>
         <FormField label="Email" error={errors.email}>

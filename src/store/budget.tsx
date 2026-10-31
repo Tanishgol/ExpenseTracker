@@ -67,6 +67,8 @@ type BudgetValue = BudgetState & {
   setMonthlyBudget: (amount: number, monthKey?: string) => void;
   setCategoryLimit: (category: string, amount: number, monthKey?: string) => void;
   copyInheritedLimits: (monthKey: string) => void;
+  clearBudgetData: () => void;
+  loadSampleBudget: () => void;
   addGoal: (input: Omit<SavingGoal, "id" | "contributions" | "savedAmount"> & { savedAmount: number }) => void;
   updateGoal: (id: string, patch: Partial<Omit<SavingGoal, "id" | "contributions">>) => void;
   deleteGoal: (id: string) => void;
@@ -91,6 +93,16 @@ const DEFAULT_LIMITS: Record<string, number> = {
   "Personal Care": 2000,
   Education: 3000,
   Other: 2000,
+};
+
+const EMPTY_BUDGET: BudgetState = {
+  monthlyBudget: 0,
+  categoryLimits: Object.fromEntries(
+    Object.keys(DEFAULT_LIMITS).map((name) => [name, 0]),
+  ),
+  monthPlans: {},
+  goals: [],
+  autocuts: [],
 };
 
 const SEED: BudgetState = {
@@ -312,6 +324,22 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
           if (current.monthPlans[monthKey]) return current;
           const { plan } = resolvePlan(current, monthKey);
           return writeMonthPlan(current, monthKey, plan);
+        }),
+      clearBudgetData: () =>
+        setState({
+          ...EMPTY_BUDGET,
+          categoryLimits: { ...EMPTY_BUDGET.categoryLimits },
+        }),
+      loadSampleBudget: () =>
+        setState({
+          ...SEED,
+          categoryLimits: { ...SEED.categoryLimits },
+          monthPlans: {},
+          goals: SEED.goals.map((goal) => ({
+            ...goal,
+            contributions: [...goal.contributions],
+          })),
+          autocuts: SEED.autocuts.map((item) => ({ ...item })),
         }),
       addGoal: (input) =>
         setState((current) => ({
