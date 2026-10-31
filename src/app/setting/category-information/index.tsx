@@ -1,13 +1,3 @@
-import { useMemo } from "react";
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-} from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { router, type Href } from "expo-router";
 import { ThemedText } from "@/components/themed-text";
 import { AppCard } from "@/components/ui/AppCard";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
@@ -20,6 +10,16 @@ import {
 } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
 import { useTransactions } from "@/store/transactions";
+import { router, type Href } from "expo-router";
+import { useMemo } from "react";
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 export default function CategoryInformationScreen() {
   const colors = useAppColors();

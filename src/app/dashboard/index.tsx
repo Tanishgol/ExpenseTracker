@@ -7,7 +7,7 @@ import { StatCard } from "@/components/ui/StatCard";
 import { TransactionRow } from "@/components/ui/TransactionRow";
 import { AppSpacing, BottomTabInset, formatINR } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
-import { currentMonthKey } from "@/lib/dates";
+import { currentMonthKey, shiftMonthKey } from "@/lib/dates";
 import { useMonthlyBudget } from "@/store/budget";
 import { useProfile } from "@/store/profile";
 import { useTransactions } from "@/store/transactions";
@@ -66,6 +66,26 @@ function ArrowDownIcon() {
   );
 }
 
+function monthTrend(
+  current: number,
+  previous: number,
+  invert = false,
+): { text: string; positive: boolean } {
+  if (previous === 0) {
+    if (current === 0) {
+      return { text: "Same as last month", positive: true };
+    }
+    return { text: "New this month", positive: !invert };
+  }
+  const delta = ((current - previous) / Math.abs(previous)) * 100;
+  const rounded = Math.round(delta);
+  const sign = rounded > 0 ? "+" : "";
+  return {
+    text: `${sign}${rounded}% from last month`,
+    positive: invert ? rounded <= 0 : rounded >= 0,
+  };
+}
+
 function TrendIcon() {
   const color = useOnAccent();
   return (
@@ -89,8 +109,10 @@ export default function HomeScreen() {
   const isTablet = pageWidth >= 640;
   const isWide = pageWidth >= 960;
   const colors = useAppColors();
-  const { totals, recent } = useTransactions();
-  const budgetMonth = useMonthlyBudget(currentMonthKey());
+  const { recent } = useTransactions();
+  const monthKey = currentMonthKey();
+  const budgetMonth = useMonthlyBudget(monthKey);
+  const lastMonth = useMonthlyBudget(shiftMonthKey(monthKey, -1));
   const budgetRows = budgetMonth.categories
     .filter((c) => c.limit > 0 || c.spent > 0)
     .map((c) => ({
@@ -101,7 +123,18 @@ export default function HomeScreen() {
     .slice(0, 3);
   const { name, hideBalances } = useProfile();
   const money = (value: number) => (hideBalances ? "••••••" : formatINR(value));
-  const savingsRate = Math.round(totals.savingsRate);
+  const monthBalance = budgetMonth.income - budgetMonth.spent;
+  const lastBalance = lastMonth.income - lastMonth.spent;
+  const savingsRate =
+    budgetMonth.income > 0 ? (monthBalance / budgetMonth.income) * 100 : 0;
+  const lastSavingsRate =
+    lastMonth.income > 0
+      ? ((lastMonth.income - lastMonth.spent) / lastMonth.income) * 100
+      : 0;
+  const balanceTrend = monthTrend(monthBalance, lastBalance);
+  const incomeTrend = monthTrend(budgetMonth.income, lastMonth.income);
+  const expenseTrend = monthTrend(budgetMonth.spent, lastMonth.spent, true);
+  const savingsTrend = monthTrend(savingsRate, lastSavingsRate);
 
   return (
     <View
@@ -135,18 +168,18 @@ export default function HomeScreen() {
             <View style={styles.statsRow}>
               <StatCard
                 label="Total Balance"
-                value={money(totals.balance)}
-                trend="+12% from last month"
-                positive
+                value={money(monthBalance)}
+                trend={balanceTrend.text}
+                positive={balanceTrend.positive}
                 icon={<RupeeIcon />}
                 iconColor={colors.purple}
                 style={styles.statInRow}
               />
               <StatCard
                 label="Income"
-                value={money(totals.income)}
-                trend="+8% from last month"
-                positive
+                value={money(budgetMonth.income)}
+                trend={incomeTrend.text}
+                positive={incomeTrend.positive}
                 icon={<ArrowUpIcon />}
                 iconColor={colors.green}
                 style={styles.statInRow}
@@ -155,17 +188,18 @@ export default function HomeScreen() {
             <View style={styles.statsRow}>
               <StatCard
                 label="Expenses"
-                value={money(totals.expenses)}
-                trend="-5% from last month"
+                value={money(budgetMonth.spent)}
+                trend={expenseTrend.text}
+                positive={expenseTrend.positive}
                 icon={<ArrowDownIcon />}
                 iconColor={colors.red}
                 style={styles.statInRow}
               />
               <StatCard
                 label="Savings Rate"
-                value={`${savingsRate}%`}
-                trend="+10% from last month"
-                positive
+                value={`${Math.round(savingsRate)}%`}
+                trend={savingsTrend.text}
+                positive={savingsTrend.positive}
                 icon={<TrendIcon />}
                 iconColor={colors.blue}
                 style={styles.statInRow}

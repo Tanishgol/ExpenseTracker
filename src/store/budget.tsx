@@ -49,17 +49,24 @@ export type AutoCut = {
   status: AutoCutStatus;
 };
 
+export type MonthPlan = {
+  monthlyBudget: number;
+  categoryLimits: Record<string, number>;
+};
+
 type BudgetState = {
   monthlyBudget: number;
   categoryLimits: Record<string, number>;
+  monthPlans: Record<string, MonthPlan>;
   goals: SavingGoal[];
   autocuts: AutoCut[];
 };
 
 type BudgetValue = BudgetState & {
   ready: boolean;
-  setMonthlyBudget: (amount: number) => void;
-  setCategoryLimit: (category: string, amount: number) => void;
+  setMonthlyBudget: (amount: number, monthKey?: string) => void;
+  setCategoryLimit: (category: string, amount: number, monthKey?: string) => void;
+  copyInheritedLimits: (monthKey: string) => void;
   addGoal: (input: Omit<SavingGoal, "id" | "contributions" | "savedAmount"> & { savedAmount: number }) => void;
   updateGoal: (id: string, patch: Partial<Omit<SavingGoal, "id" | "contributions">>) => void;
   deleteGoal: (id: string) => void;
@@ -89,6 +96,7 @@ const DEFAULT_LIMITS: Record<string, number> = {
 const SEED: BudgetState = {
   monthlyBudget: Object.values(DEFAULT_LIMITS).reduce((sum, value) => sum + value, 0),
   categoryLimits: { ...DEFAULT_LIMITS },
+  monthPlans: {},
   goals: [
     {
       id: "goal-1",
@@ -145,6 +153,53 @@ function createId() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+function originPlan(state: Pick<BudgetState, "monthlyBudget" | "categoryLimits">): MonthPlan {
+  return {
+    monthlyBudget: state.monthlyBudget,
+    categoryLimits: { ...DEFAULT_LIMITS, ...state.categoryLimits },
+  };
+}
+
+function clonePlan(plan: MonthPlan): MonthPlan {
+  return {
+    monthlyBudget: plan.monthlyBudget,
+    categoryLimits: { ...plan.categoryLimits },
+  };
+}
+
+function resolvePlan(
+  state: BudgetState,
+  monthKey: string,
+): { plan: MonthPlan; sourceKey: string | null; inherited: boolean } {
+  const own = state.monthPlans[monthKey];
+  if (own) {
+    return { plan: clonePlan(own), sourceKey: monthKey, inherited: false };
+  }
+  const earlier = Object.keys(state.monthPlans)
+    .filter((key) => key < monthKey)
+    .sort();
+  const sourceKey = earlier[earlier.length - 1] ?? null;
+  if (sourceKey) {
+    return {
+      plan: clonePlan(state.monthPlans[sourceKey]),
+      sourceKey,
+      inherited: true,
+    };
+  }
+  return { plan: originPlan(state), sourceKey: null, inherited: false };
+}
+
+function writeMonthPlan(
+  current: BudgetState,
+  monthKey: string,
+  plan: MonthPlan,
+): BudgetState {
+  return {
+    ...current,
+    monthPlans: { ...current.monthPlans, [monthKey]: plan },
+  };
+}
+
 const BudgetContext = createContext<BudgetValue | null>(null);
 
 export function BudgetProvider({ children }: { children: ReactNode }) {
@@ -162,6 +217,7 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
         setState({
           monthlyBudget: stored.monthlyBudget || SEED.monthlyBudget,
           categoryLimits: { ...DEFAULT_LIMITS, ...stored.categoryLimits },
+          monthPlans: stored.monthPlans ?? {},
           goals: stored.goals,
           autocuts: stored.autocuts,
         });
@@ -235,13 +291,28 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
     () => ({
       ...state,
       ready,
-      setMonthlyBudget: (amount) =>
-        setState((current) => ({ ...current, monthlyBudget: amount })),
-      setCategoryLimit: (category, amount) =>
-        setState((current) => ({
-          ...current,
-          categoryLimits: { ...current.categoryLimits, [category]: amount },
-        })),
+      setMonthlyBudget: (amount, monthKey = currentMonthKey()) =>
+        setState((current) => {
+          const { plan } = resolvePlan(current, monthKey);
+          return writeMonthPlan(current, monthKey, {
+            ...plan,
+            monthlyBudget: amount,
+          });
+        }),
+      setCategoryLimit: (category, amount, monthKey = currentMonthKey()) =>
+        setState((current) => {
+          const { plan } = resolvePlan(current, monthKey);
+          return writeMonthPlan(current, monthKey, {
+            ...plan,
+            categoryLimits: { ...plan.categoryLimits, [category]: amount },
+          });
+        }),
+      copyInheritedLimits: (monthKey) =>
+        setState((current) => {
+          if (current.monthPlans[monthKey]) return current;
+          const { plan } = resolvePlan(current, monthKey);
+          return writeMonthPlan(current, monthKey, plan);
+        }),
       addGoal: (input) =>
         setState((current) => ({
           ...current,
@@ -347,10 +418,11 @@ export function useBudget() {
 }
 
 export function useMonthlyBudget(monthKey = currentMonthKey()) {
-  const { monthlyBudget, categoryLimits } = useBudget();
+  const budget = useBudget();
   const { transactions } = useTransactions();
 
   return useMemo(() => {
+    const { plan, sourceKey, inherited } = resolvePlan(budget, monthKey);
     const monthTx = transactions.filter(
       (tx) => monthKeyFromISO(tx.date) === monthKey,
     );
@@ -360,9 +432,9 @@ export function useMonthlyBudget(monthKey = currentMonthKey()) {
     const spent = monthTx
       .filter((tx) => tx.type === "expense")
       .reduce((sum, tx) => sum + tx.amount, 0);
-    const remaining = monthlyBudget - spent;
+    const remaining = plan.monthlyBudget - spent;
     const categories = EXPENSE_CATEGORIES.map((name) => {
-      const limit = categoryLimits[name] ?? 0;
+      const limit = plan.categoryLimits[name] ?? 0;
       const categorySpent = monthTx
         .filter((tx) => tx.type === "expense" && tx.category === name)
         .reduce((sum, tx) => sum + tx.amount, 0);
@@ -376,11 +448,13 @@ export function useMonthlyBudget(monthKey = currentMonthKey()) {
       income,
       spent,
       remaining,
-      monthlyBudget,
+      monthlyBudget: plan.monthlyBudget,
       categories,
       monthTransactions: monthTx,
+      hasOwnPlan: Boolean(budget.monthPlans[monthKey]),
+      inheritedFrom: inherited ? sourceKey : null,
     };
-  }, [categoryLimits, monthKey, monthlyBudget, transactions]);
+  }, [budget, monthKey, transactions]);
 }
 
 export function monthTransactions(

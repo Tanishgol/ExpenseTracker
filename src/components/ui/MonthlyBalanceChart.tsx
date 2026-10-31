@@ -1,6 +1,9 @@
 import { ThemedText } from "@/components/themed-text";
-import { AppColors, formatINR } from "@/constants/theme";
-import { useEffect, useRef, useState } from "react";
+import { formatINR } from "@/constants/theme";
+import { useAppColors } from "@/hooks/theme-preference";
+import { useProfile } from "@/store/profile";
+import { useTransactions } from "@/store/transactions";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AppState,
   type LayoutChangeEvent,
@@ -48,45 +51,91 @@ const MONTH_INITIALS = [
   "N",
   "D",
 ];
-const INCOME = [
-  3000, 3250, 3100, 3600, 3400, 3550, 3700, 3650, 3800, 3750, 3900, 5100,
-];
-const EXPENSE = [
-  1850, 2000, 1950, 2150, 2050, 2200, 2100, 2050, 2180, 2120, 2300, 3450,
-];
-const MAX = 6000;
-const TICKS = [6000, 4500, 3000, 1500, 0];
 
-const LEFT = 40;
-const RIGHT = 16;
-const TOP = 10;
-const BOTTOM = 30;
+const LEFT = 52;
+const RIGHT = 12;
+const TOP = 14;
+const BOTTOM = 28;
 
 type Props = { title?: string; height?: number };
 
-// Month index (0-11) from the device clock. Works for any year.
 const getCurrentMonth = () => new Date().getMonth();
 
+function chartMax(peak: number) {
+  if (peak <= 0) return 1000;
+  const padded = peak * 1.1;
+  const pow = Math.pow(10, Math.floor(Math.log10(padded)));
+  for (const step of [1, 2, 2.5, 5, 10]) {
+    const candidate = step * pow;
+    if (candidate >= padded) return candidate;
+  }
+  return 10 * pow;
+}
+
+function compactAmount(value: number, unit: "L" | "k" | "n") {
+  if (value === 0) return "₹0";
+  if (unit === "L") {
+    const lakhs = value / 100000;
+    const label = Number.isInteger(lakhs) ? String(lakhs) : lakhs.toFixed(1);
+    return `₹${label}L`;
+  }
+  if (unit === "k") {
+    const thousands = value / 1000;
+    const label = Number.isInteger(thousands)
+      ? String(thousands)
+      : thousands.toFixed(1);
+    return `₹${label}k`;
+  }
+  return `₹${Math.round(value)}`;
+}
+
 export function MonthlyBalanceChart({ title, height = 300 }: Props) {
+  const colors = useAppColors();
+  const { transactions } = useTransactions();
+  const { hideBalances } = useProfile();
+  const money = (value: number) => (hideBalances ? "••••••" : formatINR(value));
+
   const [selected, setSelected] = useState(getCurrentMonth);
   const [showIncome, setShowIncome] = useState(true);
   const [showExpense, setShowExpense] = useState(true);
   const [width, setWidth] = useState(0);
 
-  // Touch tracking (only read/written inside event handlers).
   const touchStart = useRef({ x: 0, y: 0 });
   const horizontalDrag = useRef(false);
-
-  // Keep the highlight in sync with the device date. When the real month rolls
-  // over (app left open past midnight, or resumed from background), move the
-  // highlight to the new month.
   const lastMonthRef = useRef(getCurrentMonth());
+
+  const year = new Date().getFullYear();
+  const { income, expense } = useMemo(() => {
+    const nextIncome = Array.from({ length: 12 }, () => 0);
+    const nextExpense = Array.from({ length: 12 }, () => 0);
+    const prefix = `${year}-`;
+    for (const tx of transactions) {
+      if (!tx.date.startsWith(prefix)) continue;
+      const month = Number(tx.date.slice(5, 7)) - 1;
+      if (month < 0 || month > 11) continue;
+      if (tx.type === "income") nextIncome[month] += tx.amount;
+      else nextExpense[month] += tx.amount;
+    }
+    return { income: nextIncome, expense: nextExpense };
+  }, [transactions, year]);
+
+  const max = useMemo(() => {
+    const peak = Math.max(0, ...income, ...expense);
+    return chartMax(peak);
+  }, [income, expense]);
+  const ticks = useMemo(
+    () => [max, max * 0.75, max * 0.5, max * 0.25, 0],
+    [max],
+  );
+  const tickUnit: "L" | "k" | "n" =
+    max >= 100000 ? "L" : max >= 1000 ? "k" : "n";
+
   useEffect(() => {
     const sync = () => {
-      const m = getCurrentMonth();
-      if (m !== lastMonthRef.current) {
-        lastMonthRef.current = m;
-        setSelected(m);
+      const month = getCurrentMonth();
+      if (month !== lastMonthRef.current) {
+        lastMonthRef.current = month;
+        setSelected(month);
       }
     };
     const sub = AppState.addEventListener("change", (state) => {
@@ -103,7 +152,7 @@ export function MonthlyBalanceChart({ title, height = 300 }: Props) {
   const plotH = height - TOP - BOTTOM;
   const baseY = TOP + plotH;
   const xAt = (i: number) => LEFT + (i / (MONTHS.length - 1)) * plotW;
-  const yAt = (v: number) => TOP + plotH - (v / MAX) * plotH;
+  const yAt = (v: number) => TOP + plotH - (max <= 0 ? 0 : (v / max) * plotH);
   const toPoints = (values: number[]) =>
     values.map((v, i) => `${xAt(i)},${yAt(v)}`).join(" ");
   const toArea = (values: number[]) =>
@@ -122,54 +171,76 @@ export function MonthlyBalanceChart({ title, height = 300 }: Props) {
 
   return (
     <View style={styles.wrap}>
-      {/* Header: title left, legend right */}
       <View style={styles.header}>
         {title ? (
-          <ThemedText style={styles.title}>{title}</ThemedText>
+          <ThemedText style={[styles.title, { color: colors.text }]}>
+            {title}
+          </ThemedText>
         ) : (
           <View />
         )}
         <View style={styles.legend}>
           <Pressable
             onPress={() => setShowIncome((v) => !v)}
-            style={[styles.legendItem, !showIncome && styles.legendOff]}
+            style={[
+              styles.legendItem,
+              { backgroundColor: colors.bgInner },
+              !showIncome && styles.legendOff,
+            ]}
           >
-            <View
-              style={[styles.swatch, { backgroundColor: AppColors.green }]}
-            />
-            <ThemedText style={styles.legendText}>Income</ThemedText>
+            <View style={[styles.swatch, { backgroundColor: colors.green }]} />
+            <ThemedText style={[styles.legendText, { color: colors.muted }]}>
+              Income
+            </ThemedText>
           </Pressable>
           <Pressable
             onPress={() => setShowExpense((v) => !v)}
-            style={[styles.legendItem, !showExpense && styles.legendOff]}
+            style={[
+              styles.legendItem,
+              { backgroundColor: colors.bgInner },
+              !showExpense && styles.legendOff,
+            ]}
           >
-            <View
-              style={[styles.swatch, { backgroundColor: AppColors.orange }]}
-            />
-            <ThemedText style={styles.legendText}>Expenses</ThemedText>
+            <View style={[styles.swatch, { backgroundColor: colors.orange }]} />
+            <ThemedText style={[styles.legendText, { color: colors.muted }]}>
+              Expenses
+            </ThemedText>
           </Pressable>
         </View>
       </View>
 
-      {/* Readout: one slim line */}
-      <View style={styles.summary}>
-        <ThemedText style={styles.month}>{MONTHS[selected]}</ThemedText>
-        {showIncome ? (
-          <View style={styles.stat}>
-            <ThemedText style={styles.statLabel}>Income</ThemedText>
-            <ThemedText style={[styles.statValue, { color: AppColors.green }]}>
-              {formatINR(INCOME[selected])}
-            </ThemedText>
-          </View>
-        ) : null}
-        {showExpense ? (
-          <View style={styles.stat}>
-            <ThemedText style={styles.statLabel}>Expenses</ThemedText>
-            <ThemedText style={[styles.statValue, { color: AppColors.orange }]}>
-              {formatINR(EXPENSE[selected])}
-            </ThemedText>
-          </View>
-        ) : null}
+      <View style={[styles.summary, { backgroundColor: colors.bgInner }]}>
+        <ThemedText style={[styles.month, { color: colors.text }]}>
+          {MONTHS[selected]} {year}
+        </ThemedText>
+        <View style={styles.statsRow}>
+          {showIncome ? (
+            <View style={styles.stat}>
+              <ThemedText style={[styles.statLabel, { color: colors.muted }]}>
+                Income
+              </ThemedText>
+              <ThemedText
+                style={[styles.statValue, { color: colors.green }]}
+                numberOfLines={1}
+              >
+                {money(income[selected])}
+              </ThemedText>
+            </View>
+          ) : null}
+          {showExpense ? (
+            <View style={styles.stat}>
+              <ThemedText style={[styles.statLabel, { color: colors.muted }]}>
+                Expenses
+              </ThemedText>
+              <ThemedText
+                style={[styles.statValue, { color: colors.orange }]}
+                numberOfLines={1}
+              >
+                {money(expense[selected])}
+              </ThemedText>
+            </View>
+          ) : null}
+        </View>
       </View>
 
       <View
@@ -192,51 +263,42 @@ export function MonthlyBalanceChart({ title, height = 300 }: Props) {
           if (dx > dy) horizontalDrag.current = true;
           selectAtX(e.nativeEvent.locationX);
         }}
-        // Let the parent ScrollView take vertical swipes, but never steal a horizontal scrub.
         onResponderTerminationRequest={() => !horizontalDrag.current}
       >
         {width > 0 ? (
           <Svg width={width} height={height} pointerEvents="none">
             <Defs>
               <LinearGradient id="incomeFill" x1="0" y1="0" x2="0" y2="1">
-                <Stop
-                  offset="0"
-                  stopColor={AppColors.green}
-                  stopOpacity={0.22}
-                />
-                <Stop offset="1" stopColor={AppColors.green} stopOpacity={0} />
+                <Stop offset="0" stopColor={colors.green} stopOpacity={0.22} />
+                <Stop offset="1" stopColor={colors.green} stopOpacity={0} />
               </LinearGradient>
               <LinearGradient id="expenseFill" x1="0" y1="0" x2="0" y2="1">
-                <Stop
-                  offset="0"
-                  stopColor={AppColors.orange}
-                  stopOpacity={0.2}
-                />
-                <Stop offset="1" stopColor={AppColors.orange} stopOpacity={0} />
+                <Stop offset="0" stopColor={colors.orange} stopOpacity={0.2} />
+                <Stop offset="1" stopColor={colors.orange} stopOpacity={0} />
               </LinearGradient>
             </Defs>
 
-            {TICKS.map((tick) => (
+            {ticks.map((tick) => (
               <Line
                 key={tick}
                 x1={LEFT}
                 y1={yAt(tick)}
                 x2={width - RIGHT}
                 y2={yAt(tick)}
-                stroke={AppColors.grid}
+                stroke={colors.grid}
                 strokeWidth={1}
               />
             ))}
-            {TICKS.map((tick) => (
+            {ticks.map((tick) => (
               <SvgText
                 key={`label-${tick}`}
                 x={LEFT - 8}
                 y={yAt(tick) + 4}
-                fill={AppColors.muted}
-                fontSize={11}
+                fill={colors.muted}
+                fontSize={10}
                 textAnchor="end"
               >
-                {tick === 0 ? "₹0" : `₹${tick / 1000}k`}
+                {compactAmount(tick, tickUnit)}
               </SvgText>
             ))}
 
@@ -245,24 +307,24 @@ export function MonthlyBalanceChart({ title, height = 300 }: Props) {
               y1={TOP}
               x2={guideX}
               y2={baseY}
-              stroke={AppColors.muted}
+              stroke={colors.muted}
               strokeOpacity={0.55}
               strokeDasharray="4 4"
               strokeWidth={1.5}
             />
 
             {showExpense ? (
-              <Path d={toArea(EXPENSE)} fill="url(#expenseFill)" />
+              <Path d={toArea(expense)} fill="url(#expenseFill)" />
             ) : null}
             {showIncome ? (
-              <Path d={toArea(INCOME)} fill="url(#incomeFill)" />
+              <Path d={toArea(income)} fill="url(#incomeFill)" />
             ) : null}
 
             {showExpense ? (
               <Polyline
-                points={toPoints(EXPENSE)}
+                points={toPoints(expense)}
                 fill="none"
-                stroke={AppColors.orange}
+                stroke={colors.orange}
                 strokeWidth={3}
                 strokeLinejoin="round"
                 strokeLinecap="round"
@@ -270,66 +332,64 @@ export function MonthlyBalanceChart({ title, height = 300 }: Props) {
             ) : null}
             {showIncome ? (
               <Polyline
-                points={toPoints(INCOME)}
+                points={toPoints(income)}
                 fill="none"
-                stroke={AppColors.green}
+                stroke={colors.green}
                 strokeWidth={3}
                 strokeLinejoin="round"
                 strokeLinecap="round"
               />
             ) : null}
 
-            {/* Soft halo behind the selected points */}
             {showExpense ? (
               <Circle
                 cx={guideX}
-                cy={yAt(EXPENSE[selected])}
+                cy={yAt(expense[selected])}
                 r={11}
-                fill={AppColors.orange}
+                fill={colors.orange}
                 fillOpacity={0.2}
               />
             ) : null}
             {showIncome ? (
               <Circle
                 cx={guideX}
-                cy={yAt(INCOME[selected])}
+                cy={yAt(income[selected])}
                 r={11}
-                fill={AppColors.green}
+                fill={colors.green}
                 fillOpacity={0.2}
               />
             ) : null}
 
             {showExpense
-              ? EXPENSE.map((v, i) => (
+              ? expense.map((value, i) => (
                   <Circle
                     key={`e-${i}`}
                     cx={xAt(i)}
-                    cy={yAt(v)}
+                    cy={yAt(value)}
                     r={i === selected ? 5.5 : 3.5}
-                    fill={AppColors.orange}
+                    fill={colors.orange}
                   />
                 ))
               : null}
             {showIncome
-              ? INCOME.map((v, i) => (
+              ? income.map((value, i) => (
                   <Circle
                     key={`i-${i}`}
                     cx={xAt(i)}
-                    cy={yAt(v)}
+                    cy={yAt(value)}
                     r={i === selected ? 6 : 4}
-                    fill={AppColors.green}
+                    fill={colors.green}
                   />
                 ))
               : null}
 
-            {/* Selected month: highlighted pill behind its label */}
             <Rect
-              x={guideX - 17}
-              y={height - 25}
-              width={34}
-              height={20}
-              rx={10}
-              fill={AppColors.bgCardHover}
+              x={guideX - 11}
+              y={height - 24}
+              width={22}
+              height={18}
+              rx={9}
+              fill={colors.bgCardHover}
             />
             {MONTH_INITIALS.map((letter, i) => {
               const isSelected = i === selected;
@@ -338,12 +398,12 @@ export function MonthlyBalanceChart({ title, height = 300 }: Props) {
                   key={`m-${i}`}
                   x={xAt(i)}
                   y={height - 11}
-                  fill={isSelected ? AppColors.text : AppColors.muted}
-                  fontSize={12}
+                  fill={isSelected ? colors.text : colors.muted}
+                  fontSize={11}
                   fontWeight={isSelected ? "700" : "400"}
                   textAnchor="middle"
                 >
-                  {isSelected ? MONTHS[i] : letter}
+                  {letter}
                 </SvgText>
               );
             })}
@@ -363,12 +423,12 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   title: {
-    color: AppColors.text,
+    flexShrink: 1,
     fontSize: 16,
     lineHeight: 22,
     fontWeight: "700",
   },
-  legend: { flexDirection: "row", gap: 6 },
+  legend: { flexDirection: "row", flexShrink: 0, gap: 6 },
   legendItem: {
     flexDirection: "row",
     alignItems: "center",
@@ -376,39 +436,31 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     paddingHorizontal: 8,
     borderRadius: 999,
-    backgroundColor: AppColors.bgInner,
   },
   legendOff: { opacity: 0.4 },
   swatch: { width: 7, height: 7, borderRadius: 4 },
   legendText: {
-    color: AppColors.muted,
     fontSize: 11,
     lineHeight: 16,
     fontWeight: "600",
   },
   summary: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    columnGap: 14,
-    rowGap: 2,
-    backgroundColor: AppColors.bgInner,
+    gap: 8,
     borderRadius: 10,
-    paddingVertical: 8,
+    paddingVertical: 10,
     paddingHorizontal: 12,
   },
   month: {
-    color: AppColors.text,
     fontSize: 13,
     lineHeight: 18,
     fontWeight: "700",
   },
-  stat: { flexDirection: "row", alignItems: "baseline", gap: 5 },
+  statsRow: { flexDirection: "row", gap: 12 },
+  stat: { flex: 1, minWidth: 0, gap: 2 },
   statLabel: {
-    color: AppColors.muted,
     fontSize: 11,
-    lineHeight: 18,
+    lineHeight: 14,
     fontWeight: "600",
   },
-  statValue: { fontSize: 13, lineHeight: 18, fontWeight: "700" },
+  statValue: { fontSize: 15, lineHeight: 20, fontWeight: "700" },
 });

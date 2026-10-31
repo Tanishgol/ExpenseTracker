@@ -70,6 +70,13 @@ export function formatMonthLabel(monthKey: string): string {
   });
 }
 
+export function formatMonthName(monthKey: string): string {
+  const [year, month] = monthKey.split("-").map(Number);
+  return new Date(year, (month || 1) - 1, 1).toLocaleString("en-IN", {
+    month: "long",
+  });
+}
+
 export function addMonths(isoDate: string, count: number): string {
   const date = parseISODate(isoDate);
   const day = date.getDate();

@@ -20,6 +20,7 @@ import {
   currentMonthKey,
   formatDisplayDate,
   formatMonthLabel,
+  formatMonthName,
   shiftMonthKey,
 } from "@/lib/dates";
 import { parseAmount, sanitizeAmount, usagePercent } from "@/lib/money";
@@ -75,7 +76,8 @@ const isUnused = (item: Category) => item.limit <= 0 && item.spent <= 0;
 
 export function MonthlyBudgetSection() {
   const colors = useAppColors();
-  const { setMonthlyBudget, setCategoryLimit } = useBudget();
+  const { setMonthlyBudget, setCategoryLimit, copyInheritedLimits } =
+    useBudget();
   const [monthKey, setMonthKey] = useState(currentMonthKey());
   const [now] = useState(() => new Date());
   const month = useMonthlyBudget(monthKey);
@@ -182,9 +184,12 @@ export function MonthlyBudgetSection() {
       setBudgetError("Enter a monthly budget greater than zero.");
       return;
     }
-    setMonthlyBudget(amount);
+    setMonthlyBudget(amount, monthKey);
     setBudgetOpen(false);
-    setNotice({ kind: "success", text: "Monthly budget updated." });
+    setNotice({
+      kind: "success",
+      text: `${formatMonthName(monthKey)} budget updated.`,
+    });
   };
 
   const openCategory = (name: string, startEditing = false) => {
@@ -203,9 +208,12 @@ export function MonthlyBudgetSection() {
       setCategoryError("Enter a category limit greater than zero.");
       return;
     }
-    setCategoryLimit(categoryName, amount);
+    setCategoryLimit(categoryName, amount, monthKey);
     setSheetOpen(false);
-    setNotice({ kind: "success", text: `${categoryName} limit updated.` });
+    setNotice({
+      kind: "success",
+      text: `${categoryName} limit updated for ${formatMonthName(monthKey)}.`,
+    });
   };
 
   const openAll = () => {
@@ -234,14 +242,23 @@ export function MonthlyBudgetSection() {
     });
     setAllErrors(errors);
     if (Object.keys(errors).length > 0) return;
-    updates.forEach((u) => setCategoryLimit(u.name, u.amount));
+    updates.forEach((u) => setCategoryLimit(u.name, u.amount, monthKey));
     setAllOpen(false);
     setNotice({
       kind: "success",
       text:
         updates.length === 0
           ? "No changes to save."
-          : `${updates.length} ${updates.length === 1 ? "limit" : "limits"} updated.`,
+          : `${updates.length} ${updates.length === 1 ? "limit" : "limits"} updated for ${formatMonthName(monthKey)}.`,
+    });
+  };
+
+  const copyFromEarlier = () => {
+    if (!month.inheritedFrom) return;
+    copyInheritedLimits(monthKey);
+    setNotice({
+      kind: "success",
+      text: `Copied ${formatMonthName(month.inheritedFrom)}'s limits to ${formatMonthName(monthKey)}.`,
     });
   };
 
@@ -291,6 +308,23 @@ export function MonthlyBudgetSection() {
           </ThemedText>
         </Pressable>
       </View>
+
+      {month.inheritedFrom && !month.hasOwnPlan ? (
+        <View
+          style={[
+            styles.inheritRow,
+            { backgroundColor: colors.bgInner, borderColor: colors.grid },
+          ]}
+        >
+          <ThemedText style={[styles.inheritText, { color: colors.muted }]}>
+            Using {formatMonthName(month.inheritedFrom)}'s limits
+          </ThemedText>
+          <PillButton
+            label={`Copy from ${formatMonthName(month.inheritedFrom)}`}
+            onPress={copyFromEarlier}
+          />
+        </View>
+      ) : null}
 
       {notice ? <Notice kind={notice.kind} text={notice.text} /> : null}
 
@@ -539,7 +573,7 @@ export function MonthlyBudgetSection() {
       {/* Total budget sheet */}
       <FormSheet
         visible={budgetOpen}
-        title="Edit Total Budget"
+        title={`Edit ${formatMonthLabel(monthKey)} Budget`}
         onClose={() => setBudgetOpen(false)}
       >
         <FormField label="Monthly budget" required error={budgetError}>
@@ -561,8 +595,8 @@ export function MonthlyBudgetSection() {
         visible={sheetOpen}
         title={
           editing
-            ? `Edit ${categoryName ?? "Category"} Limit`
-            : `${selected?.name ?? "Category"} Details`
+            ? `Edit ${categoryName ?? "Category"} · ${formatMonthName(monthKey)}`
+            : `${selected?.name ?? "Category"} · ${formatMonthName(monthKey)}`
         }
         onClose={() => setSheetOpen(false)}
       >
@@ -653,7 +687,7 @@ export function MonthlyBudgetSection() {
       {/* Edit all limits */}
       <FormSheet
         visible={allOpen}
-        title="Edit all limits"
+        title={`Edit all limits · ${formatMonthName(monthKey)}`}
         onClose={() => setAllOpen(false)}
       >
         <ScrollView
@@ -835,6 +869,18 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   todayText: { fontSize: 12, fontWeight: "700" },
+  inheritRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  inheritText: { flex: 1, minWidth: 140, fontSize: 13, fontWeight: "600" },
 
   hero: { padding: 16, gap: 10, borderRadius: 16 },
   heroTop: {
