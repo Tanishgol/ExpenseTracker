@@ -1,70 +1,178 @@
-import { useMemo, useState } from "react";
-import { StyleSheet, View } from "react-native";
-import { ThemedText } from "@/components/themed-text";
-import { AppCard } from "@/components/ui/AppCard";
-import { DatePickerField } from "@/components/ui/DatePickerField";
-import { FormField } from "@/components/ui/FormField";
-import { FormSheet } from "@/components/ui/FormSheet";
-import { ProgressBar } from "@/components/ui/ProgressBar";
-import { formatINR, getBudgetColor } from "@/constants/theme";
-import { useAppColors } from "@/hooks/theme-preference";
-import { formatDisplayDate, todayISO } from "@/lib/dates";
-import { parseAmount, sanitizeAmount, usagePercent } from "@/lib/money";
-import { useBudget, type SavingGoal } from "@/store/budget";
 import {
   AmountField,
   Notice,
   PillButton,
   TextField,
 } from "@/components/budget/shared";
+import { ThemedText } from "@/components/themed-text";
+import { AppCard } from "@/components/ui/AppCard";
+import { DatePickerField } from "@/components/ui/DatePickerField";
+import { FormField } from "@/components/ui/FormField";
+import { FormSheet } from "@/components/ui/FormSheet";
+import { ProgressBar } from "@/components/ui/ProgressBar";
+import { AppColors, formatINR } from "@/constants/theme";
+import { useAppColors } from "@/hooks/theme-preference";
+import { formatDisplayDate, todayISO } from "@/lib/dates";
+import { parseAmount, sanitizeAmount } from "@/lib/money";
+import { useBudget, type SavingGoal } from "@/store/budget";
+import { useState } from "react";
+import { Pressable, StyleSheet, View } from "react-native";
 
-const EMPTY_GOAL = {
+type Status = "done" | "overdue" | "soon" | "active";
+type Filter = "all" | "active" | "done";
+type Sort = "deadline" | "progress" | "name";
+type Mode = "details" | "contribute" | "form";
+
+const SOON_DAYS = 30;
+const FILTERS: { key: Filter; label: string }[] = [
+  { key: "all", label: "All" },
+  { key: "active", label: "Active" },
+  { key: "done", label: "Completed" },
+];
+const SORTS: { key: Sort; label: string }[] = [
+  { key: "deadline", label: "Deadline" },
+  { key: "progress", label: "Progress" },
+  { key: "name", label: "A–Z" },
+];
+
+const makeDraft = () => ({
   name: "",
   targetAmount: "",
   savedAmount: "",
   targetDate: todayISO(),
   description: "",
-};
+});
+type Draft = ReturnType<typeof makeDraft>;
+
+function daysBetween(fromISO: string, toISO: string) {
+  const from = new Date(`${fromISO}T00:00:00`).getTime();
+  const to = new Date(`${toISO}T00:00:00`).getTime();
+  return Math.round((to - from) / 86400000);
+}
+
+function describeGoal(goal: SavingGoal, today: string) {
+  const remaining = Math.max(goal.targetAmount - goal.savedAmount, 0);
+  const percent =
+    goal.targetAmount > 0
+      ? Math.min(100, (goal.savedAmount / goal.targetAmount) * 100)
+      : 0;
+  const rawDays = daysBetween(today, goal.targetDate);
+  const hasDate = Number.isFinite(rawDays);
+  const daysLeft = hasDate ? rawDays : 0;
+
+  let status: Status = "active";
+  if (goal.savedAmount >= goal.targetAmount) status = "done";
+  else if (hasDate && daysLeft < 0) status = "overdue";
+  else if (hasDate && daysLeft <= SOON_DAYS) status = "soon";
+
+  // Amount to set aside each month to reach the target on time.
+  const perMonth =
+    hasDate && (status === "active" || status === "soon")
+      ? remaining / Math.max(1, Math.ceil(daysLeft / 30))
+      : 0;
+
+  return { remaining, percent, status, daysLeft, perMonth };
+}
+
+type Row = { goal: SavingGoal } & ReturnType<typeof describeGoal>;
 
 export function SavingGoalsSection() {
   const colors = useAppColors();
-  const { goals, addGoal, updateGoal, deleteGoal, addContribution } = useBudget();
-  const [notice, setNotice] = useState<{ kind: "success" | "error"; text: string } | null>(
-    null,
-  );
-  const [editorOpen, setEditorOpen] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [draft, setDraft] = useState(EMPTY_GOAL);
+  const { goals, addGoal, updateGoal, deleteGoal, addContribution } =
+    useBudget();
+  const [today] = useState(todayISO);
+
+  const [notice, setNotice] = useState<{
+    kind: "success" | "error";
+    text: string;
+  } | null>(null);
+  const [filter, setFilter] = useState<Filter>("all");
+  const [sort, setSort] = useState<Sort>("deadline");
+
+  // One sheet, three modes: details, contribute, form (create or edit).
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [mode, setMode] = useState<Mode>("details");
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Draft>(makeDraft);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [saving, setSaving] = useState(false);
-  const [detailsId, setDetailsId] = useState<string | null>(null);
-  const [contribId, setContribId] = useState<string | null>(null);
   const [contribAmount, setContribAmount] = useState("");
   const [contribError, setContribError] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
-  const summary = useMemo(() => {
-    const target = goals.reduce((sum, goal) => sum + goal.targetAmount, 0);
-    const saved = goals.reduce((sum, goal) => sum + goal.savedAmount, 0);
-    return {
-      target,
-      saved,
-      remaining: Math.max(target - saved, 0),
-      progress: usagePercent(saved, target),
-    };
-  }, [goals]);
+  const rows: Row[] = goals.map((goal) => ({
+    goal,
+    ...describeGoal(goal, today),
+  }));
+  const activeRows = rows.filter((r) => r.status !== "done");
+  const doneCount = rows.length - activeRows.length;
 
-  const details = goals.find((goal) => goal.id === detailsId) ?? null;
+  const totalTarget = goals.reduce((sum, g) => sum + g.targetAmount, 0);
+  const totalSaved = goals.reduce((sum, g) => sum + g.savedAmount, 0);
+  const totalRemaining = Math.max(totalTarget - totalSaved, 0);
+  const totalProgress =
+    totalTarget > 0 ? Math.min(100, (totalSaved / totalTarget) * 100) : 0;
+  const perMonthTotal = rows.reduce((sum, r) => sum + r.perMonth, 0);
+
+  const upcoming = activeRows
+    .filter((r) => r.status !== "overdue")
+    .sort((a, b) => a.goal.targetDate.localeCompare(b.goal.targetDate))[0];
+
+  const attention = rows
+    .filter((r) => r.status === "overdue" || r.status === "soon")
+    .sort((a, b) => a.daysLeft - b.daysLeft);
+
+  const visible = rows
+    .filter((r) =>
+      filter === "all"
+        ? true
+        : filter === "done"
+          ? r.status === "done"
+          : r.status !== "done",
+    )
+    .sort((a, b) => {
+      if (sort === "progress") return b.percent - a.percent;
+      if (sort === "name") return a.goal.name.localeCompare(b.goal.name);
+      return (
+        (a.status === "done" ? 1 : 0) - (b.status === "done" ? 1 : 0) ||
+        a.goal.targetDate.localeCompare(b.goal.targetDate)
+      );
+    });
+
+  const active = rows.find((r) => r.goal.id === activeId) ?? null;
+
+  const cycleSort = () => {
+    const index = SORTS.findIndex((s) => s.key === sort);
+    setSort(SORTS[(index + 1) % SORTS.length].key);
+  };
+
+  const openDetails = (id: string) => {
+    setActiveId(id);
+    setMode("details");
+    setConfirmDelete(false);
+    setNotice(null);
+    setSheetOpen(true);
+  };
+
+  const openContribute = (id: string) => {
+    setActiveId(id);
+    setContribAmount("");
+    setContribError("");
+    setMode("contribute");
+    setNotice(null);
+    setSheetOpen(true);
+  };
 
   const openCreate = () => {
-    setEditingId(null);
-    setDraft(EMPTY_GOAL);
+    setActiveId(null);
+    setDraft(makeDraft());
     setErrors({});
+    setMode("form");
     setNotice(null);
-    setEditorOpen(true);
+    setSheetOpen(true);
   };
 
   const openEdit = (goal: SavingGoal) => {
-    setEditingId(goal.id);
+    setActiveId(goal.id);
     setDraft({
       name: goal.name,
       targetAmount: String(goal.targetAmount),
@@ -73,268 +181,532 @@ export function SavingGoalsSection() {
       description: goal.description,
     });
     setErrors({});
-    setNotice(null);
-    setEditorOpen(true);
+    setMode("form");
+  };
+
+  const cancelSheet = () => {
+    if (activeId) setMode("details");
+    else setSheetOpen(false);
   };
 
   const saveGoal = () => {
-    const nextErrors: Record<string, string> = {};
-    if (!draft.name.trim()) nextErrors.name = "Enter a goal name.";
+    const next: Record<string, string> = {};
+    const name = draft.name.trim();
+    if (!name) next.name = "Enter a goal name.";
     const target = parseAmount(draft.targetAmount);
-    if (target == null) nextErrors.targetAmount = "Enter a target greater than zero.";
-    const saved = draft.savedAmount.trim()
-      ? parseAmount(draft.savedAmount)
-      : 0;
-    if (saved == null) nextErrors.savedAmount = "Enter a valid saved amount.";
-    if (Object.keys(nextErrors).length) {
-      setErrors(nextErrors);
+    if (target == null) next.targetAmount = "Enter a target greater than zero.";
+    const saved = draft.savedAmount.trim() ? parseAmount(draft.savedAmount) : 0;
+    if (saved == null) next.savedAmount = "Enter a valid saved amount.";
+    if (Object.keys(next).length > 0 || target == null || saved == null) {
+      setErrors(next);
       return;
     }
-    setSaving(true);
-    if (editingId) {
-      updateGoal(editingId, {
-        name: draft.name.trim(),
-        targetAmount: target!,
-        savedAmount: saved ?? 0,
-        targetDate: draft.targetDate,
-        description: draft.description.trim(),
-      });
+    const payload = {
+      name,
+      targetAmount: target,
+      savedAmount: saved,
+      targetDate: draft.targetDate,
+      description: draft.description.trim(),
+    };
+    if (activeId) {
+      updateGoal(activeId, payload);
       setNotice({ kind: "success", text: "Goal updated." });
     } else {
-      addGoal({
-        name: draft.name.trim(),
-        targetAmount: target!,
-        savedAmount: saved ?? 0,
-        targetDate: draft.targetDate,
-        description: draft.description.trim(),
-      });
+      addGoal(payload);
       setNotice({ kind: "success", text: "Goal created." });
     }
-    setSaving(false);
-    setEditorOpen(false);
+    setSheetOpen(false);
   };
 
   const saveContribution = () => {
     const amount = parseAmount(contribAmount);
-    if (!contribId || amount == null) {
+    if (!active || amount == null) {
       setContribError("Enter a contribution greater than zero.");
       return;
     }
-    addContribution(contribId, amount);
-    setContribId(null);
-    setContribAmount("");
-    setNotice({ kind: "success", text: "Contribution added." });
+    addContribution(active.goal.id, amount);
+    const reached =
+      active.goal.savedAmount + amount >= active.goal.targetAmount;
+    setSheetOpen(false);
+    setNotice({
+      kind: "success",
+      text: reached
+        ? `Goal reached! ${active.goal.name} is fully funded.`
+        : `${formatINR(amount)} added to ${active.goal.name}.`,
+    });
   };
+
+  const removeGoal = () => {
+    if (!active) return;
+    const name = active.goal.name;
+    deleteGoal(active.goal.id);
+    setSheetOpen(false);
+    setNotice({ kind: "success", text: `${name} deleted.` });
+  };
+
+  const sheetTitle =
+    mode === "form"
+      ? activeId
+        ? "Edit Goal"
+        : "Create Goal"
+      : mode === "contribute"
+        ? `Add to ${active?.goal.name ?? "Goal"}`
+        : (active?.goal.name ?? "Goal Details");
 
   return (
     <View style={styles.wrap}>
       {notice ? <Notice kind={notice.kind} text={notice.text} /> : null}
-      <AppCard style={styles.card}>
-        <View style={styles.header}>
-          <ThemedText style={[styles.heading, { color: colors.text }]}>
-            Savings Summary
-          </ThemedText>
-          <PillButton label="Add Goal" tone="primary" onPress={openCreate} />
-        </View>
-        <View style={styles.grid}>
-          <Metric label="Total target" value={formatINR(summary.target)} />
-          <Metric label="Total saved" value={formatINR(summary.saved)} />
-          <Metric label="Remaining" value={formatINR(summary.remaining)} />
-          <Metric label="Overall progress" value={`${Math.round(summary.progress)}%`} />
-        </View>
-        <ProgressBar
-          percentage={summary.progress}
-          color={getBudgetColor(Math.min(summary.progress, 100))}
-          height={8}
-        />
-      </AppCard>
 
       {goals.length === 0 ? (
-        <AppCard style={styles.card}>
-          <ThemedText style={{ color: colors.muted }}>
-            No saving goals yet. Add an emergency fund, trip, or purchase target.
+        <AppCard style={styles.emptyCard}>
+          <ThemedText style={[styles.heading, { color: colors.text }]}>
+            No saving goals yet
           </ThemedText>
+          <ThemedText style={{ color: colors.muted, textAlign: "center" }}>
+            Add an emergency fund, a trip, or a purchase target and track it
+            here.
+          </ThemedText>
+          <PillButton
+            label="Add your first goal"
+            tone="primary"
+            onPress={openCreate}
+          />
         </AppCard>
       ) : (
-        goals.map((goal) => {
-          const remaining = Math.max(goal.targetAmount - goal.savedAmount, 0);
-          const percent = usagePercent(goal.savedAmount, goal.targetAmount);
-          return (
-            <AppCard key={goal.id} style={styles.card}>
-              <ThemedText style={[styles.heading, { color: colors.text }]}>
-                {goal.name}
-              </ThemedText>
-              {goal.description ? (
-                <ThemedText style={{ color: colors.muted }}>
-                  {goal.description}
+        <>
+          {/* Hero: one number first */}
+          <AppCard style={styles.hero}>
+            <View style={styles.heroTop}>
+              <View style={styles.heroCopy}>
+                <ThemedText style={[styles.caption, { color: colors.muted }]}>
+                  Total saved
                 </ThemedText>
-              ) : null}
-              <ThemedText style={{ color: colors.muted }}>
-                Target {formatINR(goal.targetAmount)} by{" "}
-                {formatDisplayDate(goal.targetDate)}
-              </ThemedText>
-              <ThemedText style={{ color: colors.text, fontWeight: "700" }}>
-                Saved {formatINR(goal.savedAmount)} · Remaining {formatINR(remaining)}
-              </ThemedText>
-              <ProgressBar
-                percentage={percent}
-                color={getBudgetColor(Math.min(percent, 100))}
-                height={7}
-              />
-              <View style={styles.actions}>
-                <PillButton label="Edit Goal" onPress={() => openEdit(goal)} />
-                <PillButton
-                  label="Add Contribution"
-                  onPress={() => {
-                    setContribId(goal.id);
-                    setContribAmount("");
-                    setContribError("");
-                    setNotice(null);
-                  }}
-                />
-                <PillButton
-                  label="View Details"
-                  onPress={() => setDetailsId(goal.id)}
-                />
-                <PillButton
-                  label="Delete Goal"
-                  tone="danger"
-                  onPress={() => {
-                    deleteGoal(goal.id);
-                    setNotice({ kind: "success", text: "Goal deleted." });
-                  }}
-                />
+                <View style={styles.heroValueRow}>
+                  <ThemedText
+                    style={[styles.heroValue, { color: colors.text }]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.7}
+                  >
+                    {formatINR(totalSaved)}
+                  </ThemedText>
+                  <ThemedText style={[styles.heroOf, { color: colors.muted }]}>
+                    of {formatINR(totalTarget)}
+                  </ThemedText>
+                </View>
               </View>
-            </AppCard>
-          );
-        })
+              <PillButton
+                label="Add goal"
+                tone="primary"
+                onPress={openCreate}
+              />
+            </View>
+
+            <View
+              accessible
+              accessibilityRole="progressbar"
+              accessibilityLabel="Overall savings progress"
+              accessibilityValue={{
+                min: 0,
+                max: 100,
+                now: Math.round(totalProgress),
+              }}
+            >
+              <ProgressBar
+                percentage={totalProgress}
+                color={colors.green}
+                height={8}
+              />
+            </View>
+
+            <View style={styles.metaRow}>
+              <ThemedText style={[styles.meta, { color: colors.muted }]}>
+                {Math.round(totalProgress)}% saved
+              </ThemedText>
+              <ThemedText style={[styles.meta, { color: colors.muted }]}>
+                {activeRows.length} active · {doneCount} completed
+              </ThemedText>
+            </View>
+
+            {perMonthTotal > 0 ? (
+              <ThemedText style={[styles.meta, { color: colors.muted }]}>
+                About {formatINR(Math.round(perMonthTotal))} per month keeps
+                every goal on schedule
+              </ThemedText>
+            ) : null}
+
+            <View style={[styles.divider, { backgroundColor: colors.grid }]} />
+
+            <View style={styles.splitRow}>
+              <View style={styles.splitCell}>
+                <ThemedText style={[styles.caption, { color: colors.muted }]}>
+                  Still to save
+                </ThemedText>
+                <ThemedText style={[styles.splitValue, { color: colors.text }]}>
+                  {formatINR(totalRemaining)}
+                </ThemedText>
+              </View>
+              <View style={styles.splitCell}>
+                <ThemedText style={[styles.caption, { color: colors.muted }]}>
+                  Next deadline
+                </ThemedText>
+                <ThemedText
+                  style={[styles.splitValue, { color: colors.text }]}
+                  numberOfLines={1}
+                >
+                  {upcoming
+                    ? `${upcoming.goal.name} · ${formatDisplayDate(upcoming.goal.targetDate)}`
+                    : "None"}
+                </ThemedText>
+              </View>
+            </View>
+          </AppCard>
+
+          {/* Needs attention */}
+          {attention.length > 0 ? (
+            <View style={styles.attention}>
+              <ThemedText style={[styles.heading, { color: colors.text }]}>
+                Needs attention
+              </ThemedText>
+              <View style={styles.attentionRow}>
+                {attention.map((r) => {
+                  const tone =
+                    r.status === "overdue" ? colors.red : AppColors.orange;
+                  const text =
+                    r.status === "overdue"
+                      ? "overdue"
+                      : r.daysLeft === 0
+                        ? "due today"
+                        : `${r.daysLeft}d left`;
+                  return (
+                    <Pressable
+                      key={r.goal.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${r.goal.name}, ${text}`}
+                      onPress={() => openDetails(r.goal.id)}
+                      style={[
+                        styles.attentionChip,
+                        { borderColor: tone, backgroundColor: colors.bgInner },
+                      ]}
+                    >
+                      <ThemedText
+                        style={[styles.attentionText, { color: tone }]}
+                      >
+                        {r.goal.name} · {text}
+                      </ThemedText>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          ) : null}
+
+          {/* List header: title, sort */}
+          <View style={styles.listHeader}>
+            <ThemedText style={[styles.heading, { color: colors.text }]}>
+              Goals
+            </ThemedText>
+            <PillButton
+              label={`Sort: ${SORTS.find((s) => s.key === sort)?.label}`}
+              onPress={cycleSort}
+            />
+          </View>
+
+          {/* Filter chips */}
+          <View style={styles.filterRow}>
+            {FILTERS.map(({ key, label }) => {
+              const selected = filter === key;
+              const count =
+                key === "all"
+                  ? rows.length
+                  : key === "active"
+                    ? activeRows.length
+                    : doneCount;
+              return (
+                <Pressable
+                  key={key}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  onPress={() => setFilter(key)}
+                  hitSlop={4}
+                  style={[
+                    styles.filterChip,
+                    {
+                      backgroundColor: colors.bgInner,
+                      borderColor: selected ? colors.green : colors.grid,
+                    },
+                  ]}
+                >
+                  <ThemedText
+                    style={[
+                      styles.filterText,
+                      { color: selected ? colors.green : colors.muted },
+                    ]}
+                  >
+                    {label} {count}
+                  </ThemedText>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          {/* Compact goal list */}
+          <AppCard style={styles.listCard}>
+            {visible.length === 0 ? (
+              <ThemedText style={[styles.empty, { color: colors.muted }]}>
+                No goals match this filter.
+              </ThemedText>
+            ) : (
+              visible.map((r, index) => (
+                <GoalRow
+                  key={r.goal.id}
+                  row={r}
+                  last={index === visible.length - 1}
+                  onPress={() => openDetails(r.goal.id)}
+                  onAdd={() => openContribute(r.goal.id)}
+                />
+              ))
+            )}
+          </AppCard>
+        </>
       )}
 
       <FormSheet
-        visible={editorOpen}
-        title={editingId ? "Edit Goal" : "Create Goal"}
-        onClose={() => setEditorOpen(false)}
+        visible={sheetOpen}
+        title={sheetTitle}
+        onClose={() => setSheetOpen(false)}
       >
-        <FormField label="Goal name" required error={errors.name}>
-          <TextField
-            value={draft.name}
-            onChange={(value) => {
-              setDraft((current) => ({ ...current, name: value }));
-              setErrors((current) => ({ ...current, name: "" }));
-            }}
-            placeholder="Emergency fund"
-            error={Boolean(errors.name)}
-          />
-        </FormField>
-        <FormField label="Target amount" required error={errors.targetAmount}>
-          <AmountField
-            value={draft.targetAmount}
-            onChange={(value) => {
-              setDraft((current) => ({
-                ...current,
-                targetAmount: sanitizeAmount(value),
-              }));
-              setErrors((current) => ({ ...current, targetAmount: "" }));
-            }}
-            placeholder="Enter target"
-            error={Boolean(errors.targetAmount)}
-          />
-        </FormField>
-        <FormField label="Current saved amount" error={errors.savedAmount}>
-          <AmountField
-            value={draft.savedAmount}
-            onChange={(value) => {
-              setDraft((current) => ({
-                ...current,
-                savedAmount: sanitizeAmount(value),
-              }));
-              setErrors((current) => ({ ...current, savedAmount: "" }));
-            }}
-            placeholder="0"
-            error={Boolean(errors.savedAmount)}
-          />
-        </FormField>
-        <FormField label="Target date" required>
-          <DatePickerField
-            value={draft.targetDate}
-            onChange={(value) =>
-              setDraft((current) => ({ ...current, targetDate: value }))
-            }
-          />
-        </FormField>
-        <FormField label="Description">
-          <TextField
-            value={draft.description}
-            onChange={(value) =>
-              setDraft((current) => ({ ...current, description: value }))
-            }
-            placeholder="Optional notes"
-            multiline
-          />
-        </FormField>
-        <PillButton
-          label={saving ? "Saving..." : "Save Goal"}
-          tone="primary"
-          onPress={saveGoal}
-        />
-      </FormSheet>
-
-      <FormSheet
-        visible={Boolean(contribId)}
-        title="Add Contribution"
-        onClose={() => setContribId(null)}
-      >
-        <FormField label="Amount" required error={contribError}>
-          <AmountField
-            value={contribAmount}
-            onChange={(value) => {
-              setContribAmount(sanitizeAmount(value));
-              setContribError("");
-            }}
-            placeholder="Enter amount"
-            error={Boolean(contribError)}
-          />
-        </FormField>
-        <PillButton label="Save contribution" tone="primary" onPress={saveContribution} />
-      </FormSheet>
-
-      <FormSheet
-        visible={Boolean(details)}
-        title={details?.name ?? "Goal Details"}
-        onClose={() => setDetailsId(null)}
-      >
-        {details ? (
+        {/* ---- Details ---- */}
+        {mode === "details" && active ? (
           <>
-            <Metric label="Target" value={formatINR(details.targetAmount)} />
-            <Metric label="Saved" value={formatINR(details.savedAmount)} />
-            <Metric
-              label="Remaining"
-              value={formatINR(Math.max(details.targetAmount - details.savedAmount, 0))}
-            />
-            <Metric
-              label="Target date"
-              value={formatDisplayDate(details.targetDate)}
-            />
+            <View style={styles.statGrid}>
+              <Stat label="Saved" value={formatINR(active.goal.savedAmount)} />
+              <Stat
+                label="Target"
+                value={formatINR(active.goal.targetAmount)}
+              />
+              <Stat label="Remaining" value={formatINR(active.remaining)} />
+              <Stat
+                label="Deadline"
+                value={formatDisplayDate(active.goal.targetDate)}
+              />
+            </View>
+
+            <View
+              accessible
+              accessibilityRole="progressbar"
+              accessibilityLabel={`${active.goal.name} progress`}
+              accessibilityValue={{
+                min: 0,
+                max: 100,
+                now: Math.round(active.percent),
+              }}
+              style={styles.sheetBar}
+            >
+              <ProgressBar
+                percentage={active.percent}
+                color={toneFor(active.status, colors)}
+                height={8}
+              />
+              <ThemedText style={[styles.meta, { color: colors.muted }]}>
+                {Math.round(active.percent)}% saved · {statusText(active)}
+              </ThemedText>
+            </View>
+
+            {active.perMonth > 0 ? (
+              <ThemedText style={[styles.meta, { color: colors.muted }]}>
+                Save about {formatINR(Math.round(active.perMonth))} per month to
+                reach this on time.
+              </ThemedText>
+            ) : null}
+
+            {active.goal.description ? (
+              <ThemedText style={{ color: colors.muted }}>
+                {active.goal.description}
+              </ThemedText>
+            ) : null}
+
+            <View style={styles.sheetActions}>
+              {active.status !== "done" ? (
+                <PillButton
+                  label="Add contribution"
+                  tone="primary"
+                  onPress={() => openContribute(active.goal.id)}
+                />
+              ) : null}
+              <PillButton
+                label="Edit goal"
+                onPress={() => openEdit(active.goal)}
+              />
+              {!confirmDelete ? (
+                <PillButton
+                  label="Delete"
+                  tone="danger"
+                  onPress={() => setConfirmDelete(true)}
+                />
+              ) : null}
+            </View>
+
+            {confirmDelete ? (
+              <View style={styles.confirmBox}>
+                <ThemedText style={{ color: colors.red, fontWeight: "700" }}>
+                  Delete this goal and its contribution history?
+                </ThemedText>
+                <View style={styles.sheetActions}>
+                  <PillButton
+                    label="Yes, delete"
+                    tone="danger"
+                    onPress={removeGoal}
+                  />
+                  <PillButton
+                    label="Cancel"
+                    onPress={() => setConfirmDelete(false)}
+                  />
+                </View>
+              </View>
+            ) : null}
+
             <ThemedText style={[styles.heading, { color: colors.text }]}>
               Contribution history
             </ThemedText>
-            {details.contributions.length === 0 ? (
+            {active.goal.contributions.length === 0 ? (
               <ThemedText style={{ color: colors.muted }}>
                 No contributions yet.
               </ThemedText>
             ) : (
-              details.contributions.map((item) => (
-                <View key={item.id} style={styles.historyRow}>
-                  <ThemedText style={{ color: colors.text, fontWeight: "700" }}>
-                    {formatINR(item.amount)}
-                  </ThemedText>
-                  <ThemedText style={{ color: colors.muted }}>
-                    {formatDisplayDate(item.date)}
-                    {item.note ? ` · ${item.note}` : ""}
-                  </ThemedText>
-                </View>
-              ))
+              active.goal.contributions
+                .slice()
+                .sort((a, b) => b.date.localeCompare(a.date))
+                .map((item) => (
+                  <View key={item.id} style={styles.historyRow}>
+                    <ThemedText
+                      style={{ color: colors.text, fontWeight: "700" }}
+                    >
+                      {formatINR(item.amount)}
+                    </ThemedText>
+                    <ThemedText style={{ color: colors.muted }}>
+                      {formatDisplayDate(item.date)}
+                      {item.note ? ` · ${item.note}` : ""}
+                    </ThemedText>
+                  </View>
+                ))
             )}
+          </>
+        ) : null}
+
+        {/* ---- Contribute ---- */}
+        {mode === "contribute" && active ? (
+          <>
+            <FormField label="Amount" required error={contribError}>
+              <AmountField
+                value={contribAmount}
+                onChange={(value) => {
+                  setContribAmount(sanitizeAmount(value));
+                  setContribError("");
+                }}
+                placeholder="Enter amount"
+                error={Boolean(contribError)}
+              />
+            </FormField>
+            {active.perMonth > 0 ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  setContribAmount(String(Math.round(active.perMonth)));
+                  setContribError("");
+                }}
+                style={[
+                  styles.suggest,
+                  { borderColor: colors.grid, backgroundColor: colors.bgInner },
+                ]}
+              >
+                <ThemedText style={{ color: colors.green, fontWeight: "700" }}>
+                  Use {formatINR(Math.round(active.perMonth))}
+                </ThemedText>
+                <ThemedText style={[styles.meta, { color: colors.muted }]}>
+                  monthly amount to stay on track
+                </ThemedText>
+              </Pressable>
+            ) : null}
+            <View style={styles.sheetActions}>
+              <PillButton
+                label="Save contribution"
+                tone="primary"
+                onPress={saveContribution}
+              />
+              <PillButton label="Cancel" onPress={cancelSheet} />
+            </View>
+          </>
+        ) : null}
+
+        {/* ---- Create / edit ---- */}
+        {mode === "form" ? (
+          <>
+            <FormField label="Goal name" required error={errors.name}>
+              <TextField
+                value={draft.name}
+                onChange={(value) => {
+                  setDraft((d) => ({ ...d, name: value }));
+                  setErrors((e) => ({ ...e, name: "" }));
+                }}
+                placeholder="Emergency fund"
+                error={Boolean(errors.name)}
+              />
+            </FormField>
+            <FormField
+              label="Target amount"
+              required
+              error={errors.targetAmount}
+            >
+              <AmountField
+                value={draft.targetAmount}
+                onChange={(value) => {
+                  setDraft((d) => ({
+                    ...d,
+                    targetAmount: sanitizeAmount(value),
+                  }));
+                  setErrors((e) => ({ ...e, targetAmount: "" }));
+                }}
+                placeholder="Enter target"
+                error={Boolean(errors.targetAmount)}
+              />
+            </FormField>
+            <FormField label="Current saved amount" error={errors.savedAmount}>
+              <AmountField
+                value={draft.savedAmount}
+                onChange={(value) => {
+                  setDraft((d) => ({
+                    ...d,
+                    savedAmount: sanitizeAmount(value),
+                  }));
+                  setErrors((e) => ({ ...e, savedAmount: "" }));
+                }}
+                placeholder="0"
+                error={Boolean(errors.savedAmount)}
+              />
+            </FormField>
+            <FormField label="Target date" required>
+              <DatePickerField
+                value={draft.targetDate}
+                onChange={(value) =>
+                  setDraft((d) => ({ ...d, targetDate: value }))
+                }
+              />
+            </FormField>
+            <FormField label="Description">
+              <TextField
+                value={draft.description}
+                onChange={(value) =>
+                  setDraft((d) => ({ ...d, description: value }))
+                }
+                placeholder="Optional notes"
+                multiline
+              />
+            </FormField>
+            <View style={styles.sheetActions}>
+              <PillButton label="Save goal" tone="primary" onPress={saveGoal} />
+              <PillButton label="Cancel" onPress={cancelSheet} />
+            </View>
           </>
         ) : null}
       </FormSheet>
@@ -342,28 +714,227 @@ export function SavingGoalsSection() {
   );
 }
 
-function Metric({ label, value }: { label: string; value: string }) {
+function toneFor(status: Status, colors: ReturnType<typeof useAppColors>) {
+  if (status === "done") return colors.green;
+  if (status === "overdue") return colors.red;
+  return colors.blue;
+}
+
+function statusText(row: Row) {
+  if (row.status === "done") return "Completed";
+  if (row.status === "overdue") {
+    const n = Math.abs(row.daysLeft);
+    return `Overdue by ${n} ${n === 1 ? "day" : "days"}`;
+  }
+  if (row.status === "soon") {
+    return row.daysLeft === 0
+      ? "Due today"
+      : `${row.daysLeft} ${row.daysLeft === 1 ? "day" : "days"} left`;
+  }
+  return `By ${formatDisplayDate(row.goal.targetDate)}`;
+}
+
+function GoalRow({
+  row,
+  last,
+  onPress,
+  onAdd,
+}: {
+  row: Row;
+  last: boolean;
+  onPress: () => void;
+  onAdd: () => void;
+}) {
+  const colors = useAppColors();
+  const { goal, status, percent, remaining } = row;
+  const tone = toneFor(status, colors);
+  const subColor =
+    status === "done"
+      ? colors.green
+      : status === "overdue"
+        ? colors.red
+        : status === "soon"
+          ? AppColors.orange
+          : colors.muted;
+  const right = status === "done" ? "Done" : `${formatINR(remaining)} to go`;
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${goal.name}, ${Math.round(percent)} percent saved, ${right}, ${statusText(row)}`}
+      onPress={onPress}
+      style={[
+        styles.row,
+        !last && {
+          borderBottomWidth: StyleSheet.hairlineWidth,
+          borderBottomColor: colors.grid,
+        },
+      ]}
+    >
+      <View style={styles.rowTop}>
+        <View
+          style={[
+            styles.badge,
+            { backgroundColor: colors.bgInner, borderColor: tone },
+          ]}
+        >
+          <ThemedText style={[styles.badgeText, { color: tone }]}>
+            {goal.name.trim().charAt(0).toUpperCase() || "•"}
+          </ThemedText>
+        </View>
+        <View style={styles.rowName}>
+          <ThemedText
+            style={{ color: colors.text, fontWeight: "700" }}
+            numberOfLines={1}
+          >
+            {goal.name}
+          </ThemedText>
+          <ThemedText
+            style={[styles.sub, { color: subColor }]}
+            numberOfLines={1}
+          >
+            {statusText(row)}
+          </ThemedText>
+        </View>
+        <ThemedText
+          style={[
+            styles.rowRight,
+            { color: status === "done" ? colors.green : colors.text },
+          ]}
+        >
+          {right}
+        </ThemedText>
+        {status !== "done" ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Add contribution to ${goal.name}`}
+            onPress={onAdd}
+            hitSlop={6}
+            style={[styles.addButton, { borderColor: colors.green }]}
+          >
+            <ThemedText style={[styles.addText, { color: colors.green }]}>
+              +
+            </ThemedText>
+          </Pressable>
+        ) : null}
+      </View>
+      <ProgressBar percentage={percent} color={tone} height={6} />
+    </Pressable>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
   const colors = useAppColors();
   return (
-    <View style={styles.metric}>
-      <ThemedText style={{ color: colors.muted, fontSize: 12 }}>{label}</ThemedText>
-      <ThemedText style={{ color: colors.text, fontWeight: "700" }}>{value}</ThemedText>
+    <View style={styles.stat}>
+      <ThemedText style={{ color: colors.muted, fontSize: 12 }}>
+        {label}
+      </ThemedText>
+      <ThemedText
+        style={{ color: colors.text, fontSize: 16, fontWeight: "700" }}
+      >
+        {value}
+      </ThemedText>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   wrap: { gap: 12 },
-  card: { padding: 16, gap: 10, borderRadius: 16 },
-  header: {
+
+  emptyCard: { padding: 24, gap: 12, borderRadius: 16, alignItems: "center" },
+
+  hero: { padding: 16, gap: 10, borderRadius: 16 },
+  heroTop: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+    gap: 8,
+  },
+  heroCopy: { flex: 1, minWidth: 0, gap: 2 },
+  heroValueRow: { flexDirection: "row", alignItems: "baseline", gap: 8 },
+  heroValue: { fontSize: 30, lineHeight: 36, fontWeight: "800", flexShrink: 1 },
+  heroOf: { fontSize: 13 },
+  caption: { fontSize: 12, fontWeight: "600" },
+  metaRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
     gap: 8,
   },
+  meta: { fontSize: 12, lineHeight: 16 },
+  divider: { height: StyleSheet.hairlineWidth },
+  splitRow: { flexDirection: "row", gap: 12 },
+  splitCell: { flex: 1, minWidth: 0, gap: 2 },
+  splitValue: { fontSize: 15, fontWeight: "700" },
+
+  attention: { gap: 8 },
+  attentionRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  attentionChip: {
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingVertical: 5,
+    paddingHorizontal: 12,
+    minHeight: 36,
+    justifyContent: "center",
+  },
+  attentionText: { fontSize: 13, fontWeight: "700" },
+
   heading: { fontSize: 16, fontWeight: "700" },
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
-  metric: { width: "47%", gap: 2 },
-  actions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  listHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 8,
+  },
+  filterRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  filterChip: {
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    minHeight: 34,
+    justifyContent: "center",
+  },
+  filterText: { fontSize: 13, fontWeight: "700" },
+
+  listCard: { paddingVertical: 4, paddingHorizontal: 14, borderRadius: 16 },
+  empty: { paddingVertical: 20, textAlign: "center" },
+  row: { paddingVertical: 12, gap: 8 },
+  rowTop: { flexDirection: "row", alignItems: "center", gap: 10 },
+  badge: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 1.5,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  badgeText: { fontSize: 14, fontWeight: "800" },
+  rowName: { flex: 1, minWidth: 0 },
+  sub: { fontSize: 11, lineHeight: 14, fontWeight: "600" },
+  rowRight: { fontSize: 14, fontWeight: "700" },
+  addButton: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    borderWidth: 1.5,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  addText: { fontSize: 18, lineHeight: 20, fontWeight: "700" },
+
+  statGrid: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
+  stat: { width: "47%", gap: 2 },
+  sheetBar: { gap: 6 },
+  sheetActions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  confirmBox: { gap: 8 },
+  suggest: {
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    gap: 2,
+  },
   historyRow: { gap: 2, paddingVertical: 6 },
 });
