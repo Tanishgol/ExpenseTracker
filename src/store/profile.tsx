@@ -7,8 +7,10 @@ import {
   type ReactNode,
 } from "react";
 
-import { loadJson, saveJson } from "@/lib/persist";
-import type { TransactionType } from "@/store/transactions";
+import { STORAGE_KEYS } from "@/constants/storage";
+import { loadJson, saveJson } from "@/services/storage/persist";
+import { isLegacyProfileIdentity } from "@/services/storage/legacy-sample";
+import type { TransactionType } from "@/types/transaction";
 
 export type Profile = {
   name: string;
@@ -26,21 +28,21 @@ type ProfileValue = Profile & {
   updateProfile: (patch: Partial<Profile>) => void;
 };
 
-const STORAGE_KEY = "expensetracker.profile.v1";
+const STORAGE_KEY = STORAGE_KEYS.profile;
 
-const SEED: Profile = {
-  name: "Tanish Shailendrabhai Gol",
-  displayName: "Tanish",
-  email: "gol.tanish@gmail.com",
+const EMPTY_PROFILE: Profile = {
+  name: "",
+  displayName: "",
+  email: "",
   phone: "",
-  city: "Melbourne",
+  city: "",
   hideBalances: false,
   defaultTransactionType: "expense",
 };
 
 export function initialsFromName(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "ET";
+  if (parts.length === 0) return "?";
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
@@ -48,15 +50,26 @@ export function initialsFromName(name: string): string {
 const ProfileContext = createContext<ProfileValue | null>(null);
 
 export function ProfileProvider({ children }: { children: ReactNode }) {
-  const [profile, setProfile] = useState<Profile>(SEED);
+  const [profile, setProfile] = useState<Profile>(EMPTY_PROFILE);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     loadJson<Profile>(STORAGE_KEY).then((stored) => {
       if (cancelled) return;
-      if (stored?.name) {
-        setProfile({ ...SEED, ...stored });
+      if (stored) {
+        const merged = { ...EMPTY_PROFILE, ...stored };
+        setProfile(
+          isLegacyProfileIdentity(merged)
+            ? {
+                ...merged,
+                name: "",
+                displayName: "",
+                email: "",
+                city: merged.city === "Melbourne" ? "" : merged.city,
+              }
+            : merged,
+        );
       }
       setReady(true);
     });

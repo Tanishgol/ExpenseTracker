@@ -1,4 +1,4 @@
-import { ThemedText } from "@/components/themed-text";
+import { ThemedText } from "@/components/common/themed-text";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { formatINR, getBudgetColor } from "@/constants/theme";

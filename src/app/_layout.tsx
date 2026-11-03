@@ -3,17 +3,17 @@ import { StatusBar } from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
 import { View } from "react-native";
 
-import { AnimatedSplashOverlay } from "@/components/animated-icon";
-import AppTabs from "@/components/app-tabs";
+import { AnimatedSplashOverlay } from "@/components/layout/animated-icon";
+import AppTabs from "@/components/layout/app-tabs";
 import {
   ThemePreferenceProvider,
   useAppColors,
   useThemePreference,
 } from "@/hooks/theme-preference";
-import { BudgetProvider } from "@/store/budget";
-import { ProfileProvider } from "@/store/profile";
-import { SettingsProvider } from "@/store/settings";
-import { TransactionsProvider } from "@/store/transactions";
+import { BudgetProvider, useBudget } from "@/store/budget";
+import { ProfileProvider, useProfile } from "@/store/profile";
+import { SettingsProvider, useSettings } from "@/store/settings";
+import { TransactionsProvider, useTransactions } from "@/store/transactions";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -24,6 +24,12 @@ export const unstable_settings = {
 function AppShell() {
   const { scheme } = useThemePreference();
   const colors = useAppColors();
+  const { ready: settingsReady } = useSettings();
+  const { ready: profileReady } = useProfile();
+  const { ready: transactionsReady } = useTransactions();
+  const { ready: budgetReady } = useBudget();
+  const dataReady =
+    settingsReady && profileReady && transactionsReady && budgetReady;
 
   const navTheme = scheme === "dark" ? DarkTheme : DefaultTheme;
 
@@ -44,7 +50,7 @@ function AppShell() {
       <StatusBar style={scheme === "dark" ? "light" : "dark"} />
       <View style={{ flex: 1, backgroundColor: colors.bgApp }}>
         <AnimatedSplashOverlay />
-        <AppTabs />
+        {dataReady ? <AppTabs /> : null}
       </View>
     </ThemeProvider>
   );

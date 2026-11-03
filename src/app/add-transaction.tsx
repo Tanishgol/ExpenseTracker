@@ -1,8 +1,8 @@
-import { ThemedText } from "@/components/themed-text";
+import { ThemedText } from "@/components/common/themed-text";
 import { AppCard } from "@/components/ui/AppCard";
-import { DatePickerField } from "@/components/ui/DatePickerField";
-import { FormField } from "@/components/ui/FormField";
-import { SelectMenu } from "@/components/ui/SelectMenu";
+import { DatePickerField } from "@/components/forms/DatePickerField";
+import { FormField } from "@/components/forms/FormField";
+import { SelectMenu } from "@/components/forms/SelectMenu";
 import { categoriesForType, type TransactionType } from "@/constants/categories";
 import {
   APP_CURRENCY,
@@ -10,8 +10,8 @@ import {
   BottomTabInset,
 } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
-import { isValidISODate, todayISO } from "@/lib/dates";
-import { parseAmount, sanitizeAmount } from "@/lib/money";
+import { isValidISODate, todayISO } from "@/utils/dates";
+import { parseAmount, sanitizeAmount } from "@/utils/money";
 import { useProfile } from "@/store/profile";
 import { useTransactions } from "@/store/transactions";
 import { router, type Href } from "expo-router";
@@ -31,7 +31,6 @@ import {
   TextInput,
   TouchableOpacity,
   View,
-  type LayoutChangeEvent,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -102,10 +101,6 @@ export default function AddTransactionScreen() {
       scrollRef.current?.scrollToEnd({ animated: true });
     }
   }, [notice]);
-
-  const trackField = (key: string) => (e: LayoutChangeEvent) => {
-    fieldY.current[key] = e.nativeEvent.layout.y;
-  };
 
   // Wait briefly so the keyboard has finished opening before scrolling.
   const scrollToField = (key: string) => {
@@ -212,7 +207,11 @@ export default function AddTransactionScreen() {
 
             <View onLayout={(e) => (cardY.current = e.nativeEvent.layout.y)}>
               <AppCard style={styles.formCard}>
-                <View onLayout={trackField("title")}>
+                <View
+                  onLayout={(e) => {
+                    fieldY.current.title = e.nativeEvent.layout.y;
+                  }}
+                >
                   <FormField label="Title" required error={errors.title}>
                     <TextInput
                       value={title}
@@ -294,7 +293,11 @@ export default function AddTransactionScreen() {
                   />
                 </FormField>
 
-                <View onLayout={trackField("amount")}>
+                <View
+                  onLayout={(e) => {
+                    fieldY.current.amount = e.nativeEvent.layout.y;
+                  }}
+                >
                   <FormField label="Amount" required error={errors.amount}>
                     <View
                       style={[
@@ -341,7 +344,11 @@ export default function AddTransactionScreen() {
                   />
                 </FormField>
 
-                <View onLayout={trackField("description")}>
+                <View
+                  onLayout={(e) => {
+                    fieldY.current.description = e.nativeEvent.layout.y;
+                  }}
+                >
                   <FormField label="Description">
                     <TextInput
                       value={description}

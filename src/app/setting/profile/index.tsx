@@ -11,10 +11,10 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, type Href } from "expo-router";
 import { PillButton, TextField } from "@/components/budget/shared";
-import { ThemedText } from "@/components/themed-text";
+import { ThemedText } from "@/components/common/themed-text";
 import { AppCard } from "@/components/ui/AppCard";
-import { FormField } from "@/components/ui/FormField";
-import { FormSheet } from "@/components/ui/FormSheet";
+import { FormField } from "@/components/forms/FormField";
+import { FormSheet } from "@/components/forms/FormSheet";
 import { AppSpacing, BottomTabInset, formatINR } from "@/constants/theme";
 import { useAppColors, useThemePreference } from "@/hooks/theme-preference";
 import { useProfile } from "@/store/profile";

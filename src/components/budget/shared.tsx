@@ -1,7 +1,7 @@
 import { StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
-import { ThemedText } from "@/components/themed-text";
+import { ThemedText } from "@/components/common/themed-text";
 import { useAppColors } from "@/hooks/theme-preference";
-import { budgetStatus, type BudgetStatus } from "@/lib/money";
+import { budgetStatus, type BudgetStatus } from "@/utils/money";
 
 export function StatusChip({ percent }: { percent: number }) {
   const colors = useAppColors();

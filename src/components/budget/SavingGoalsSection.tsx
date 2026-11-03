@@ -4,16 +4,16 @@ import {
   PillButton,
   TextField,
 } from "@/components/budget/shared";
-import { ThemedText } from "@/components/themed-text";
+import { ThemedText } from "@/components/common/themed-text";
 import { AppCard } from "@/components/ui/AppCard";
-import { DatePickerField } from "@/components/ui/DatePickerField";
-import { FormField } from "@/components/ui/FormField";
-import { FormSheet } from "@/components/ui/FormSheet";
+import { DatePickerField } from "@/components/forms/DatePickerField";
+import { FormField } from "@/components/forms/FormField";
+import { FormSheet } from "@/components/forms/FormSheet";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { formatINR } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
-import { formatDisplayDate, todayISO } from "@/lib/dates";
-import { parseAmount, sanitizeAmount } from "@/lib/money";
+import { formatDisplayDate, todayISO } from "@/utils/dates";
+import { parseAmount, sanitizeAmount } from "@/utils/money";
 import { useBudget, type SavingGoal } from "@/store/budget";
 import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";

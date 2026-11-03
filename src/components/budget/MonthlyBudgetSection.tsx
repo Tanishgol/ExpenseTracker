@@ -4,11 +4,11 @@ import {
   PillButton,
   StatusChip,
 } from "@/components/budget/shared";
-import { ThemedText } from "@/components/themed-text";
+import { ThemedText } from "@/components/common/themed-text";
 import { AppCard } from "@/components/ui/AppCard";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
-import { FormField } from "@/components/ui/FormField";
-import { FormSheet } from "@/components/ui/FormSheet";
+import { FormField } from "@/components/forms/FormField";
+import { FormSheet } from "@/components/forms/FormSheet";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import {
   TransactionRow,
@@ -22,8 +22,8 @@ import {
   formatMonthLabel,
   formatMonthName,
   shiftMonthKey,
-} from "@/lib/dates";
-import { parseAmount, sanitizeAmount, usagePercent } from "@/lib/money";
+} from "@/utils/dates";
+import { parseAmount, sanitizeAmount, usagePercent } from "@/utils/money";
 import { useBudget, useMonthlyBudget } from "@/store/budget";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
@@ -262,9 +262,6 @@ export function MonthlyBudgetSection() {
     });
   };
 
-  const barLabel = (percent: number) =>
-    `${Math.min(100, Math.round(percent))} percent used`;
-
   return (
     <View style={styles.wrap}>
       {/* Month switcher */}
@@ -317,7 +314,7 @@ export function MonthlyBudgetSection() {
           ]}
         >
           <ThemedText style={[styles.inheritText, { color: colors.muted }]}>
-            Using {formatMonthName(month.inheritedFrom)}'s limits
+            {`Using ${formatMonthName(month.inheritedFrom)}'s limits`}
           </ThemedText>
           <PillButton
             label={`Copy from ${formatMonthName(month.inheritedFrom)}`}

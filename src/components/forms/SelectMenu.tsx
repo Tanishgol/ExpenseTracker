@@ -8,7 +8,7 @@ import {
   View,
 } from "react-native";
 import Svg, { Path } from "react-native-svg";
-import { ThemedText } from "@/components/themed-text";
+import { ThemedText } from "@/components/common/themed-text";
 import { useAppColors } from "@/hooks/theme-preference";
 
 export function SelectMenu({

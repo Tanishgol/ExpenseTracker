@@ -1,8 +1,8 @@
 import { View } from "react-native";
 import { Tabs } from "expo-router";
 
-import { AppHeader } from "@/components/AppHeader";
-import { BottomTabBar } from "@/components/BottomTabBar";
+import { AppHeader } from "@/components/layout/AppHeader";
+import { BottomTabBar } from "@/components/layout/BottomTabBar";
 import { useAppColors } from "@/hooks/theme-preference";
 
 export default function AppTabs() {

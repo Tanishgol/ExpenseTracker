@@ -1,5 +1,5 @@
 import { CategoryRow } from "@/components/budget/CategoryRow";
-import { ThemedText } from "@/components/themed-text";
+import { ThemedText } from "@/components/common/themed-text";
 import { AppCard } from "@/components/ui/AppCard";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { MonthlyBalanceChart } from "@/components/ui/MonthlyBalanceChart";
@@ -7,7 +7,7 @@ import { StatCard } from "@/components/ui/StatCard";
 import { TransactionRow } from "@/components/ui/TransactionRow";
 import { AppSpacing, BottomTabInset, formatINR } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
-import { currentMonthKey, shiftMonthKey } from "@/lib/dates";
+import { currentMonthKey, shiftMonthKey } from "@/utils/dates";
 import { useMonthlyBudget } from "@/store/budget";
 import { useProfile } from "@/store/profile";
 import { useTransactions } from "@/store/transactions";
@@ -106,7 +106,6 @@ export default function HomeScreen() {
   const { width } = useWindowDimensions();
   const [layoutWidth, setLayoutWidth] = useState(width);
   const pageWidth = layoutWidth || width;
-  const isTablet = pageWidth >= 640;
   const isWide = pageWidth >= 960;
   const colors = useAppColors();
   const { recent } = useTransactions();
@@ -270,7 +269,11 @@ export default function HomeScreen() {
               </TouchableOpacity>
             </View>
 
-            {isWide ? (
+            {recent.length === 0 ? (
+              <ThemedText style={{ color: colors.muted }}>
+                No transactions yet.
+              </ThemedText>
+            ) : isWide ? (
               <View style={styles.table}>
                 <View
                   style={[styles.tableHead, { borderBottomColor: colors.grid }]}

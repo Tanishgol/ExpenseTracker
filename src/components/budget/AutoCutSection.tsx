@@ -4,19 +4,19 @@ import {
   PillButton,
   TextField,
 } from "@/components/budget/shared";
-import { ThemedText } from "@/components/themed-text";
+import { ThemedText } from "@/components/common/themed-text";
 import { AppCard } from "@/components/ui/AppCard";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
-import { DatePickerField } from "@/components/ui/DatePickerField";
-import { FormField } from "@/components/ui/FormField";
-import { FormSheet } from "@/components/ui/FormSheet";
-import { SelectMenu } from "@/components/ui/SelectMenu";
+import { DatePickerField } from "@/components/forms/DatePickerField";
+import { FormField } from "@/components/forms/FormField";
+import { FormSheet } from "@/components/forms/FormSheet";
+import { SelectMenu } from "@/components/forms/SelectMenu";
 import { EXPENSE_CATEGORIES } from "@/constants/categories";
 import { formatINR } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
-import { formatDisplayDate, todayISO } from "@/lib/dates";
-import { parseAmount, sanitizeAmount } from "@/lib/money";
-import { nextOccurrence, type RecurringFrequency } from "@/lib/recurring";
+import { formatDisplayDate, todayISO } from "@/utils/dates";
+import { parseAmount, sanitizeAmount } from "@/utils/money";
+import { nextOccurrence, type RecurringFrequency } from "@/utils/recurring";
 import { autocutEstimates, useBudget, type AutoCut } from "@/store/budget";
 import { useTransactions } from "@/store/transactions";
 import { useState } from "react";

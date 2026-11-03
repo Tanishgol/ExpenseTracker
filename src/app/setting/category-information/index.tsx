@@ -1,40 +1,115 @@
-import { ThemedText } from "@/components/themed-text";
+import { ThemedText } from "@/components/common/themed-text";
 import { AppCard } from "@/components/ui/AppCard";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
-import { EXPENSE_CATEGORY_GUIDE } from "@/constants/categories";
+import { ProgressBar } from "@/components/ui/ProgressBar";
+import {
+  EXPENSE_CATEGORY_GUIDE,
+  type ExpenseCategoryGuide,
+} from "@/constants/categories";
 import {
   AppSpacing,
   BottomTabInset,
   colorWithAlpha,
+  formatINR,
   getCategoryColor,
 } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
+import { useProfile } from "@/store/profile";
 import { useTransactions } from "@/store/transactions";
+import { currentMonthKey } from "@/utils/dates";
 import { router, type Href } from "expo-router";
-import { useMemo } from "react";
+import { useState } from "react";
 import {
   Pressable,
   ScrollView,
   StyleSheet,
-  useWindowDimensions,
+  TextInput,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import Svg, { Circle, Path } from "react-native-svg";
+
+type Sort = "guide" | "used" | "spend";
+
+const SORTS: { key: Sort; label: string }[] = [
+  { key: "guide", label: "Guide order" },
+  { key: "used", label: "Most used" },
+  { key: "spend", label: "This month" },
+];
+
+const plural = (n: number, one: string, many = `${one}s`) =>
+  `${n} ${n === 1 ? one : many}`;
+
+// Typical expenses that contain the search text.
+function hitsFor(typical: readonly string[], q: string) {
+  if (!q) return [];
+  return typical.filter((item) => item.toLowerCase().includes(q));
+}
 
 export default function CategoryInformationScreen() {
   const colors = useAppColors();
-  const { width } = useWindowDimensions();
-  const isWide = width >= 720;
   const { transactions } = useTransactions();
+  const { hideBalances } = useProfile();
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<Sort>("guide");
+  const [openName, setOpenName] = useState<string | null>(null);
 
-  const counts = useMemo(() => {
-    const next: Record<string, number> = {};
-    for (const tx of transactions) {
-      if (tx.type !== "expense") continue;
-      next[tx.category] = (next[tx.category] ?? 0) + 1;
+  const money = (value: number) => (hideBalances ? "••••••" : formatINR(value));
+
+  // Transaction counts are all-time; amounts are for the current month.
+  const monthKey = currentMonthKey();
+  const counts: Record<string, number> = {};
+  const monthSpent: Record<string, number> = {};
+  let monthTotal = 0;
+  for (const tx of transactions) {
+    if (tx.type !== "expense") continue;
+    counts[tx.category] = (counts[tx.category] ?? 0) + 1;
+    if (tx.date.startsWith(monthKey)) {
+      monthSpent[tx.category] = (monthSpent[tx.category] ?? 0) + tx.amount;
+      monthTotal += tx.amount;
     }
-    return next;
-  }, [transactions]);
+  }
+
+  let top: { name: string; spent: number } | null = null;
+  for (const guide of EXPENSE_CATEGORY_GUIDE) {
+    const spent = monthSpent[guide.name] ?? 0;
+    if (spent > (top?.spent ?? 0)) top = { name: guide.name, spent };
+  }
+  const usedThisMonth = EXPENSE_CATEGORY_GUIDE.filter(
+    (g) => (monthSpent[g.name] ?? 0) > 0,
+  ).length;
+
+  const q = query.trim().toLowerCase();
+  const rows = EXPENSE_CATEGORY_GUIDE.map((guide) => ({
+    guide,
+    count: counts[guide.name] ?? 0,
+    spent: monthSpent[guide.name] ?? 0,
+    hits: hitsFor(guide.typical, q),
+  })).filter(
+    (r) =>
+      !q ||
+      r.guide.name.toLowerCase().includes(q) ||
+      r.guide.description.toLowerCase().includes(q) ||
+      r.hits.length > 0,
+  );
+  if (sort === "used") rows.sort((a, b) => b.count - a.count);
+  if (sort === "spend") rows.sort((a, b) => b.spent - a.spent);
+
+  const onSearch = (value: string) => {
+    setQuery(value);
+    const next = value.trim().toLowerCase();
+    if (!next) return;
+    // Open the first category that lists the searched expense.
+    const first = EXPENSE_CATEGORY_GUIDE.find(
+      (g) => hitsFor(g.typical, next).length > 0,
+    );
+    if (first) setOpenName(first.name);
+  };
+
+  const cycleSort = () => {
+    const index = SORTS.findIndex((s) => s.key === sort);
+    setSort(SORTS[(index + 1) % SORTS.length].key);
+  };
 
   const openCategory = (category: string) => {
     router.push(
@@ -42,99 +117,321 @@ export default function CategoryInformationScreen() {
     );
   };
 
+  const sortLabel = SORTS.find((s) => s.key === sort)?.label;
+
   return (
     <View style={[styles.page, { backgroundColor: colors.bgApp }]}>
       <SafeAreaView edges={["left", "right"]} style={styles.safeArea}>
         <ScrollView
           contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}
         >
-          <ThemedText style={[styles.title, { color: colors.text }]}>
-            Expense Categories
-          </ThemedText>
-          <ThemedText style={[styles.subtitle, { color: colors.muted }]}>
-            Understand how your spending is organized
-          </ThemedText>
+          <View style={styles.heading}>
+            <ThemedText style={[styles.title, { color: colors.text }]}>
+              Expense Categories
+            </ThemedText>
+            <ThemedText style={[styles.subtitle, { color: colors.muted }]}>
+              Find where each expense belongs
+            </ThemedText>
+          </View>
 
-          <View style={[styles.grid, isWide && styles.gridWide]}>
-            {EXPENSE_CATEGORY_GUIDE.map((category) => {
-              const accent = getCategoryColor(category.name, colors);
-              const count = counts[category.name] ?? 0;
+          {/* Summary */}
+          <AppCard style={styles.hero}>
+            <ThemedText style={[styles.caption, { color: colors.muted }]}>
+              Spent this month
+            </ThemedText>
+            <ThemedText
+              style={[styles.heroValue, { color: colors.text }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.7}
+            >
+              {money(monthTotal)}
+            </ThemedText>
+            <ThemedText style={[styles.meta, { color: colors.muted }]}>
+              {top
+                ? `${top.name} leads at ${Math.round((top.spent / monthTotal) * 100)}% · ${usedThisMonth} of ${EXPENSE_CATEGORY_GUIDE.length} categories used`
+                : "No expenses recorded this month"}
+            </ThemedText>
+          </AppCard>
 
-              return (
-                <AppCard
-                  key={category.name}
-                  style={[styles.card, isWide && styles.cardWide]}
+          {/* Search */}
+          <View
+            style={[
+              styles.search,
+              { backgroundColor: colors.bgInner, borderColor: colors.grid },
+            ]}
+          >
+            <Svg width={18} height={18} viewBox="0 0 24 24" fill="none">
+              <Circle
+                cx={11}
+                cy={11}
+                r={7}
+                stroke={colors.muted}
+                strokeWidth={2}
+              />
+              <Path
+                d="M20 20l-3.5-3.5"
+                stroke={colors.muted}
+                strokeWidth={2}
+                strokeLinecap="round"
+              />
+            </Svg>
+            <TextInput
+              value={query}
+              onChangeText={onSearch}
+              placeholder="Search, e.g. coffee or rent"
+              placeholderTextColor={colors.muted}
+              autoCorrect={false}
+              autoCapitalize="none"
+              returnKeyType="search"
+              accessibilityLabel="Search categories and expenses"
+              style={[styles.searchInput, { color: colors.text }]}
+            />
+            {query ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Clear search"
+                onPress={() => setQuery("")}
+                hitSlop={10}
+              >
+                <ThemedText style={{ color: colors.muted, fontSize: 16 }}>
+                  ✕
+                </ThemedText>
+              </Pressable>
+            ) : null}
+          </View>
+
+          {/* Count and sort */}
+          <View style={styles.controls}>
+            <ThemedText style={[styles.meta, { color: colors.muted }]}>
+              {q
+                ? plural(rows.length, "result")
+                : plural(rows.length, "category", "categories")}
+            </ThemedText>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Sort: ${sortLabel}. Tap to change.`}
+              onPress={cycleSort}
+              style={[
+                styles.sortPill,
+                { backgroundColor: colors.bgInner, borderColor: colors.grid },
+              ]}
+            >
+              <ThemedText style={[styles.sortText, { color: colors.muted }]}>
+                Sort: {sortLabel}
+              </ThemedText>
+            </Pressable>
+          </View>
+
+          {/* Category list */}
+          <AppCard style={styles.listCard}>
+            {rows.length === 0 ? (
+              <View style={styles.emptyBox}>
+                <ThemedText
+                  style={{ color: colors.muted, textAlign: "center" }}
                 >
-                  <View
+                  Nothing matches “{query.trim()}”.
+                </ThemedText>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setQuery("")}
+                  hitSlop={8}
+                >
+                  <ThemedText
+                    style={{ color: colors.green, fontWeight: "700" }}
+                  >
+                    Clear search
+                  </ThemedText>
+                </Pressable>
+              </View>
+            ) : (
+              rows.map(({ guide, count, spent, hits }, index) => (
+                <CategoryItem
+                  key={guide.name}
+                  guide={guide}
+                  count={count}
+                  spent={spent}
+                  share={monthTotal > 0 ? (spent / monthTotal) * 100 : 0}
+                  hits={hits}
+                  expanded={openName === guide.name}
+                  last={index === rows.length - 1}
+                  money={money}
+                  onToggle={() =>
+                    setOpenName((current) =>
+                      current === guide.name ? null : guide.name,
+                    )
+                  }
+                  onView={() => openCategory(guide.name)}
+                />
+              ))
+            )}
+          </AppCard>
+        </ScrollView>
+      </SafeAreaView>
+    </View>
+  );
+}
+
+function CategoryItem({
+  guide,
+  count,
+  spent,
+  share,
+  hits,
+  expanded,
+  last,
+  money,
+  onToggle,
+  onView,
+}: {
+  guide: ExpenseCategoryGuide;
+  count: number;
+  spent: number;
+  share: number;
+  hits: string[];
+  expanded: boolean;
+  last: boolean;
+  money: (value: number) => string;
+  onToggle: () => void;
+  onView: () => void;
+}) {
+  const colors = useAppColors();
+  const accent = getCategoryColor(guide.name, colors);
+  const sub =
+    hits.length > 0
+      ? `Matches: ${hits.slice(0, 2).join(", ")}${hits.length > 2 ? "…" : ""}`
+      : plural(count, "transaction");
+  const label = `${guide.name}, ${plural(count, "transaction")}, ${
+    spent > 0 ? `${money(spent)} this month` : "nothing spent this month"
+  }`;
+
+  return (
+    <View
+      style={[
+        styles.item,
+        !last && {
+          borderBottomWidth: StyleSheet.hairlineWidth,
+          borderBottomColor: colors.grid,
+        },
+      ]}
+    >
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ expanded }}
+        onPress={onToggle}
+        style={styles.itemHead}
+      >
+        <CategoryIcon category={guide.name} size={16} boxSize={36} />
+        <View style={styles.itemCopy}>
+          <ThemedText
+            style={[styles.itemName, { color: colors.text }]}
+            numberOfLines={1}
+          >
+            {guide.name}
+          </ThemedText>
+          <ThemedText
+            style={[
+              styles.sub,
+              { color: hits.length > 0 ? accent : colors.muted },
+            ]}
+            numberOfLines={1}
+          >
+            {sub}
+          </ThemedText>
+        </View>
+        <View style={styles.itemRight}>
+          <ThemedText
+            style={[
+              styles.amount,
+              { color: spent > 0 ? colors.text : colors.muted },
+            ]}
+          >
+            {spent > 0 ? money(spent) : "–"}
+          </ThemedText>
+          <ThemedText style={[styles.sub, { color: colors.muted }]}>
+            this month
+          </ThemedText>
+        </View>
+        <ThemedText
+          style={[
+            styles.chevron,
+            {
+              color: colors.muted,
+              transform: [{ rotate: expanded ? "90deg" : "0deg" }],
+            },
+          ]}
+        >
+          ›
+        </ThemedText>
+      </Pressable>
+
+      {spent > 0 ? (
+        <ProgressBar percentage={share} color={accent} height={4} />
+      ) : null}
+
+      {expanded ? (
+        <View style={styles.panel}>
+          <ThemedText style={[styles.desc, { color: colors.muted }]}>
+            {guide.description}
+          </ThemedText>
+          <ThemedText style={[styles.panelLabel, { color: colors.text }]}>
+            Typical expenses
+          </ThemedText>
+          <View style={styles.chips}>
+            {guide.typical.map((item) => {
+              const hit = hits.includes(item);
+              return (
+                <View
+                  key={item}
+                  style={[
+                    styles.chip,
+                    {
+                      backgroundColor: hit
+                        ? colorWithAlpha(accent, 0.18)
+                        : colors.bgInner,
+                      borderColor: hit ? accent : colors.grid,
+                    },
+                  ]}
+                >
+                  <ThemedText
                     style={[
-                      styles.badge,
+                      styles.chipText,
                       {
-                        backgroundColor: colorWithAlpha(accent, 0.12),
-                        borderColor: colors.grid,
+                        color: hit ? colors.text : colors.muted,
+                        fontWeight: hit ? "700" : "500",
                       },
                     ]}
                   >
-                    <ThemedText style={[styles.badgeText, { color: accent }]}>
-                      Total Transactions: {count}
-                    </ThemedText>
-                  </View>
-
-                  <CategoryIcon
-                    category={category.name}
-                    size={24}
-                    boxSize={48}
-                  />
-
-                  <ThemedText style={[styles.cardTitle, { color: accent }]}>
-                    {category.name}
+                    {item}
                   </ThemedText>
-                  <ThemedText
-                    style={[styles.cardDescription, { color: colors.muted }]}
-                  >
-                    {category.description}
-                  </ThemedText>
-
-                  <ThemedText style={[styles.typicalLabel, { color: colors.text }]}>
-                    Typical expenses include:
-                  </ThemedText>
-                  <View style={styles.typicalList}>
-                    {category.typical.map((item) => (
-                      <View key={item} style={styles.typicalRow}>
-                        <ThemedText style={{ color: accent }}>• </ThemedText>
-                        <ThemedText
-                          style={[styles.typicalItem, { color: colors.muted }]}
-                        >
-                          {item}
-                        </ThemedText>
-                      </View>
-                    ))}
-                  </View>
-
-                  <Pressable
-                    onPress={() => openCategory(category.name)}
-                    style={[
-                      styles.viewButton,
-                      { backgroundColor: colors.green },
-                    ]}
-                    accessibilityRole="button"
-                    accessibilityLabel={`View ${category.name} transactions`}
-                  >
-                    <ThemedText
-                      style={[
-                        styles.viewButtonText,
-                        { color: colors.onAccent },
-                      ]}
-                    >
-                      View Transactions
-                    </ThemedText>
-                  </Pressable>
-                </AppCard>
+                </View>
               );
             })}
           </View>
-        </ScrollView>
-      </SafeAreaView>
+          {count > 0 ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`View ${guide.name} transactions`}
+              onPress={onView}
+              style={[styles.viewButton, { backgroundColor: colors.green }]}
+            >
+              <ThemedText
+                style={[styles.viewButtonText, { color: colors.onAccent }]}
+              >
+                View {plural(count, "transaction")}
+              </ThemedText>
+            </Pressable>
+          ) : (
+            <ThemedText style={[styles.desc, { color: colors.muted }]}>
+              No transactions in this category yet.
+            </ThemedText>
+          )}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -147,43 +444,74 @@ const styles = StyleSheet.create({
     paddingTop: AppSpacing.s3,
     paddingBottom: BottomTabInset + AppSpacing.s3,
     gap: 12,
+    maxWidth: 720,
+    width: "100%",
+    alignSelf: "center",
   },
+  heading: { gap: 4 },
   title: { fontSize: 24, fontWeight: "700" },
   subtitle: { fontSize: 13, lineHeight: 18 },
-  grid: { gap: 14 },
-  gridWide: {
+
+  hero: { padding: 16, gap: 4, borderRadius: 16 },
+  caption: { fontSize: 12, fontWeight: "600" },
+  heroValue: { fontSize: 30, lineHeight: 36, fontWeight: "800" },
+  meta: { fontSize: 12, lineHeight: 16 },
+
+  search: {
     flexDirection: "row",
-    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    minHeight: 46,
   },
-  card: {
-    overflow: "hidden",
-    borderRadius: 24,
-    padding: 18,
-    paddingTop: 22,
+  searchInput: { flex: 1, fontSize: 15, paddingVertical: 10 },
+
+  controls: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
     gap: 8,
   },
-  cardWide: {
-    flexBasis: "47%",
-    flexGrow: 1,
-    maxWidth: "49%",
+  sortPill: {
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    minHeight: 34,
+    justifyContent: "center",
   },
-  badge: {
-    position: "absolute",
-    top: 0,
-    right: 0,
+  sortText: { fontSize: 12, fontWeight: "700" },
+
+  listCard: { paddingVertical: 4, paddingHorizontal: 14, borderRadius: 16 },
+  emptyBox: { paddingVertical: 24, alignItems: "center", gap: 8 },
+
+  item: { paddingVertical: 12, gap: 8 },
+  itemHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    minHeight: 44,
+  },
+  itemCopy: { flex: 1, minWidth: 0, gap: 1 },
+  itemName: { fontSize: 15, lineHeight: 20, fontWeight: "700" },
+  sub: { fontSize: 12, lineHeight: 16 },
+  itemRight: { alignItems: "flex-end" },
+  amount: { fontSize: 14, fontWeight: "700" },
+  chevron: { fontSize: 22, lineHeight: 24, width: 14, textAlign: "center" },
+
+  panel: { gap: 8, paddingTop: 4 },
+  desc: { fontSize: 13, lineHeight: 18 },
+  panelLabel: { fontSize: 12, fontWeight: "700" },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  chip: {
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingVertical: 5,
     paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderBottomLeftRadius: 14,
-    borderLeftWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  badgeText: { fontSize: 12, fontWeight: "700" },
-  cardTitle: { fontSize: 18, fontWeight: "800", marginTop: 8 },
-  cardDescription: { fontSize: 12, lineHeight: 18, marginBottom: 8 },
-  typicalLabel: { fontSize: 13, fontWeight: "600" },
-  typicalList: { gap: 6, marginBottom: 8 },
-  typicalRow: { flexDirection: "row", alignItems: "flex-start", gap: 4 },
-  typicalItem: { flex: 1, fontSize: 13, lineHeight: 18 },
+  chipText: { fontSize: 12, lineHeight: 16 },
   viewButton: {
     alignSelf: "flex-end",
     minHeight: 40,

@@ -11,9 +11,15 @@ import {
 import { AppState } from "react-native";
 
 import { EXPENSE_CATEGORIES } from "@/constants/categories";
-import { currentMonthKey, monthKeyFromISO, todayISO } from "@/lib/dates";
-import { loadJson, saveJson } from "@/lib/persist";
-import { dueOccurrences, nextOccurrence, type RecurringFrequency } from "@/lib/recurring";
+import { STORAGE_KEYS } from "@/constants/storage";
+import { currentMonthKey, monthKeyFromISO, todayISO } from "@/utils/dates";
+import { loadJson, saveJson } from "@/services/storage/persist";
+import { dueOccurrences, nextOccurrence, type RecurringFrequency } from "@/utils/recurring";
+import {
+  isLegacyBudgetAmounts,
+  isUntouchedLegacyBudget,
+  withoutLegacyBudgetItems,
+} from "@/services/storage/legacy-sample";
 import {
   useTransactions,
   type TransactionRecord,
@@ -68,7 +74,6 @@ type BudgetValue = BudgetState & {
   setCategoryLimit: (category: string, amount: number, monthKey?: string) => void;
   copyInheritedLimits: (monthKey: string) => void;
   clearBudgetData: () => void;
-  loadSampleBudget: () => void;
   addGoal: (input: Omit<SavingGoal, "id" | "contributions" | "savedAmount"> & { savedAmount: number }) => void;
   updateGoal: (id: string, patch: Partial<Omit<SavingGoal, "id" | "contributions">>) => void;
   deleteGoal: (id: string) => void;
@@ -80,86 +85,21 @@ type BudgetValue = BudgetState & {
   processDueAutocuts: () => Promise<number>;
 };
 
-const STORAGE_KEY = "expensetracker.budget.v1";
+const STORAGE_KEY = STORAGE_KEYS.budget;
 
-const DEFAULT_LIMITS: Record<string, number> = {
-  Food: 6000,
-  Housing: 18000,
-  Transportation: 5000,
-  Utilities: 5000,
-  Healthcare: 4000,
-  Entertainment: 3000,
-  Shopping: 4000,
-  "Personal Care": 2000,
-  Education: 3000,
-  Other: 2000,
-};
+function emptyLimits(): Record<string, number> {
+  return Object.fromEntries(EXPENSE_CATEGORIES.map((name) => [name, 0]));
+}
 
-const EMPTY_BUDGET: BudgetState = {
-  monthlyBudget: 0,
-  categoryLimits: Object.fromEntries(
-    Object.keys(DEFAULT_LIMITS).map((name) => [name, 0]),
-  ),
-  monthPlans: {},
-  goals: [],
-  autocuts: [],
-};
-
-const SEED: BudgetState = {
-  monthlyBudget: Object.values(DEFAULT_LIMITS).reduce((sum, value) => sum + value, 0),
-  categoryLimits: { ...DEFAULT_LIMITS },
-  monthPlans: {},
-  goals: [
-    {
-      id: "goal-1",
-      name: "Emergency Fund",
-      targetAmount: 100000,
-      savedAmount: 25000,
-      targetDate: "2026-12-31",
-      description: "Three months of essential expenses.",
-      contributions: [
-        {
-          id: "c-1",
-          amount: 25000,
-          date: "2026-02-01",
-          note: "Opening balance",
-        },
-      ],
-    },
-  ],
-  autocuts: [
-    {
-      id: "cut-1",
-      title: "Netflix",
-      category: "Entertainment",
-      amount: 649,
-      frequency: "monthly",
-      startDate: "2026-10-01",
-      description: "Standard streaming subscription.",
-      status: "active",
-    },
-    {
-      id: "cut-2",
-      title: "Spotify",
-      category: "Entertainment",
-      amount: 119,
-      frequency: "monthly",
-      startDate: "2026-10-01",
-      description: "Music streaming.",
-      status: "active",
-    },
-    {
-      id: "cut-3",
-      title: "Amazon Prime",
-      category: "Shopping",
-      amount: 1499,
-      frequency: "annually",
-      startDate: "2026-10-05",
-      description: "Annual membership.",
-      status: "active",
-    },
-  ],
-};
+function emptyBudget(): BudgetState {
+  return {
+    monthlyBudget: 0,
+    categoryLimits: emptyLimits(),
+    monthPlans: {},
+    goals: [],
+    autocuts: [],
+  };
+}
 
 function createId() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -168,7 +108,7 @@ function createId() {
 function originPlan(state: Pick<BudgetState, "monthlyBudget" | "categoryLimits">): MonthPlan {
   return {
     monthlyBudget: state.monthlyBudget,
-    categoryLimits: { ...DEFAULT_LIMITS, ...state.categoryLimits },
+    categoryLimits: { ...emptyLimits(), ...state.categoryLimits },
   };
 }
 
@@ -217,7 +157,7 @@ const BudgetContext = createContext<BudgetValue | null>(null);
 export function BudgetProvider({ children }: { children: ReactNode }) {
   const { ready: transactionsReady, transactions, addTransaction } =
     useTransactions();
-  const [state, setState] = useState<BudgetState>(SEED);
+  const [state, setState] = useState<BudgetState>(emptyBudget);
   const [ready, setReady] = useState(false);
   const processing = useRef(false);
 
@@ -226,13 +166,23 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
     loadJson<BudgetState>(STORAGE_KEY).then((stored) => {
       if (cancelled) return;
       if (stored?.categoryLimits && stored.goals && stored.autocuts) {
-        setState({
-          monthlyBudget: stored.monthlyBudget || SEED.monthlyBudget,
-          categoryLimits: { ...DEFAULT_LIMITS, ...stored.categoryLimits },
-          monthPlans: stored.monthPlans ?? {},
-          goals: stored.goals,
-          autocuts: stored.autocuts,
-        });
+        if (isUntouchedLegacyBudget(stored)) {
+          setState(emptyBudget());
+        } else {
+          const cleaned = withoutLegacyBudgetItems(stored);
+          const resetAmounts = isLegacyBudgetAmounts(stored);
+          setState({
+            monthlyBudget: resetAmounts ? 0 : (cleaned.monthlyBudget ?? 0),
+            categoryLimits: resetAmounts
+              ? emptyLimits()
+              : { ...emptyLimits(), ...cleaned.categoryLimits },
+            monthPlans: cleaned.monthPlans ?? {},
+            goals: cleaned.goals,
+            autocuts: cleaned.autocuts,
+          });
+        }
+      } else {
+        setState(emptyBudget());
       }
       setReady(true);
     });
@@ -325,22 +275,7 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
           const { plan } = resolvePlan(current, monthKey);
           return writeMonthPlan(current, monthKey, plan);
         }),
-      clearBudgetData: () =>
-        setState({
-          ...EMPTY_BUDGET,
-          categoryLimits: { ...EMPTY_BUDGET.categoryLimits },
-        }),
-      loadSampleBudget: () =>
-        setState({
-          ...SEED,
-          categoryLimits: { ...SEED.categoryLimits },
-          monthPlans: {},
-          goals: SEED.goals.map((goal) => ({
-            ...goal,
-            contributions: [...goal.contributions],
-          })),
-          autocuts: SEED.autocuts.map((item) => ({ ...item })),
-        }),
+      clearBudgetData: () => setState(emptyBudget()),
       addGoal: (input) =>
         setState((current) => ({
           ...current,

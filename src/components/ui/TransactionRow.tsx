@@ -1,17 +1,11 @@
 import { View, StyleSheet } from "react-native";
-import { ThemedText } from "@/components/themed-text";
+import { ThemedText } from "@/components/common/themed-text";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { formatINR, getCategoryColor } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
+import type { TransactionItem } from "@/types/transaction";
 
-export type TransactionItem = {
-  id?: string;
-  name: string;
-  category: string;
-  amount: number; // positive = income, negative = expense
-  date: string;
-  description?: string;
-};
+export type { TransactionItem };
 
 export function TransactionRow({
   tx,

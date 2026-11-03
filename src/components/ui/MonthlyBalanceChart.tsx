@@ -1,4 +1,4 @@
-import { ThemedText } from "@/components/themed-text";
+import { ThemedText } from "@/components/common/themed-text";
 import { formatINR } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
 import { useProfile } from "@/store/profile";

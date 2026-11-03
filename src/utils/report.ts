@@ -1,4 +1,4 @@
-import type { TransactionRecord } from "@/store/transactions";
+import type { TransactionRecord } from "@/types/transaction";
 import {
   addDays,
   daysBetweenInclusive,
@@ -7,7 +7,7 @@ import {
   monthKeyFromISO,
   shiftMonthKey,
   todayISO,
-} from "@/lib/dates";
+} from "@/utils/dates";
 
 export const REPORT_PERIODS = [
   { id: "this_month", label: "This month" },
@@ -52,15 +52,15 @@ export function previousRange(range: DateRange): DateRange {
   return { start, end };
 }
 
-export function inRange(
-  date: string,
-  range: DateRange | null,
-): boolean {
+export function inRange(date: string, range: DateRange | null): boolean {
   if (!range) return true;
   return date >= range.start && date <= range.end;
 }
 
-export function percentChange(current: number, previous: number): number | null {
+export function percentChange(
+  current: number,
+  previous: number,
+): number | null {
   if (previous === 0) return current === 0 ? 0 : null;
   return ((current - previous) / previous) * 100;
 }
@@ -89,37 +89,6 @@ export function groupByCategory(
   return [...map.entries()]
     .map(([name, amount]) => ({ name, amount }))
     .sort((a, b) => b.amount - a.amount);
-}
-
-export function monthlySeries(
-  transactions: TransactionRecord[],
-  range: DateRange | null,
-) {
-  const months = new Map<string, { income: number; expenses: number }>();
-  const addMonth = (key: string) => {
-    if (!months.has(key)) months.set(key, { income: 0, expenses: 0 });
-  };
-
-  if (range) {
-    let cursor = monthKeyFromISO(range.start);
-    const end = monthKeyFromISO(range.end);
-    while (cursor <= end) {
-      addMonth(cursor);
-      cursor = shiftMonthKey(cursor, 1);
-    }
-  }
-
-  for (const tx of transactions) {
-    const key = monthKeyFromISO(tx.date);
-    addMonth(key);
-    const bucket = months.get(key)!;
-    if (tx.type === "income") bucket.income += tx.amount;
-    else bucket.expenses += tx.amount;
-  }
-
-  return [...months.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([month, values]) => ({ month, ...values }));
 }
 
 export type ReportInsight = {
@@ -155,7 +124,7 @@ export function buildInsights(
   } else {
     insights.push({
       title: "Spending exceeded income",
-      detail: "Review the largest categories below to find easy cuts.",
+      detail: "Open Spending to see the largest categories.",
       tone: "warn",
     });
   }

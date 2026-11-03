@@ -11,7 +11,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { AutoCutSection } from "@/components/budget/AutoCutSection";
 import { MonthlyBudgetSection } from "@/components/budget/MonthlyBudgetSection";
 import { SavingGoalsSection } from "@/components/budget/SavingGoalsSection";
-import { ThemedText } from "@/components/themed-text";
+import { ThemedText } from "@/components/common/themed-text";
 import { AppSpacing, BottomTabInset } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
 

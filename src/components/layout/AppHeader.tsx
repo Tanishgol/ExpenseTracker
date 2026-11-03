@@ -10,7 +10,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, type Href } from "expo-router";
 import Svg, { Circle, Path } from "react-native-svg";
-import { ThemedText } from "@/components/themed-text";
+import { ThemedText } from "@/components/common/themed-text";
 import { useAppColors, useThemePreference } from "@/hooks/theme-preference";
 import { useProfile } from "@/store/profile";
 

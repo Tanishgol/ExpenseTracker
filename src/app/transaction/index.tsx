@@ -10,7 +10,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useLocalSearchParams, type Href } from "expo-router";
 import Svg, { Path } from "react-native-svg";
-import { ThemedText } from "@/components/themed-text";
+import { ThemedText } from "@/components/common/themed-text";
 import { AppCard } from "@/components/ui/AppCard";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { type TransactionItem } from "@/components/ui/TransactionRow";
@@ -338,9 +338,11 @@ export default function TransactionScreen() {
           {filtered.length === 0 ? (
             <AppCard style={styles.emptyCard}>
               <ThemedText style={[styles.emptyText, { color: colors.muted }]}>
-                {categoryFilter
-                  ? `No ${categoryFilter} transactions yet.`
-                  : "No transactions match your search."}
+                {listItems.length === 0
+                  ? "No transactions yet."
+                  : categoryFilter
+                    ? `No ${categoryFilter} transactions yet.`
+                    : "No transactions match your search."}
               </ThemedText>
             </AppCard>
           ) : isWide ? (

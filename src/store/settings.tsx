@@ -7,7 +7,8 @@ import {
   type ReactNode,
 } from "react";
 
-import { loadJson, saveJson } from "@/lib/persist";
+import { STORAGE_KEYS } from "@/constants/storage";
+import { loadJson, saveJson } from "@/services/storage/persist";
 
 export type ThemePreference = "system" | "light" | "dark";
 
@@ -21,7 +22,7 @@ type SettingsValue = AppSettings & {
   setThemePreference: (themePreference: ThemePreference) => void;
 };
 
-const STORAGE_KEY = "expensetracker.settings.v1";
+const STORAGE_KEY = STORAGE_KEYS.settings;
 
 const DEFAULTS: AppSettings = {
   themePreference: "dark",

@@ -1,3 +1,5 @@
+import type { TransactionType } from "@/types/transaction";
+
 export const EXPENSE_CATEGORIES = [
   "Food",
   "Housing",
@@ -21,9 +23,9 @@ export const INCOME_CATEGORIES = [
   "Other Income",
 ] as const;
 
+export type { TransactionType };
 export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
 export type IncomeCategory = (typeof INCOME_CATEGORIES)[number];
-export type TransactionType = "expense" | "income";
 
 export function categoriesForType(type: TransactionType): readonly string[] {
   return type === "income" ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;

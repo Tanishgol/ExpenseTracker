@@ -1,8 +1,8 @@
 import { PillButton, TextField } from "@/components/budget/shared";
-import { ThemedText } from "@/components/themed-text";
+import { ThemedText } from "@/components/common/themed-text";
 import { AppCard } from "@/components/ui/AppCard";
-import { FormField } from "@/components/ui/FormField";
-import { FormSheet } from "@/components/ui/FormSheet";
+import { FormField } from "@/components/forms/FormField";
+import { FormSheet } from "@/components/forms/FormSheet";
 import { APP_CURRENCY, AppSpacing, BottomTabInset } from "@/constants/theme";
 import { useAppColors, useThemePreference } from "@/hooks/theme-preference";
 import { useBudget } from "@/store/budget";
@@ -26,7 +26,6 @@ type Tone = "green" | "blue" | "orange" | "red" | "purple" | "muted";
 type IconName =
   | "export"
   | "trash"
-  | "flask"
   | "info"
   | "tag"
   | "database"
@@ -99,14 +98,13 @@ export default function SettingScreen() {
   const colors = useAppColors();
   const { preference, setPreference } = useThemePreference();
   const profile = useProfile();
-  const { transactions, clearAll, loadSample } = useTransactions();
+  const { transactions, clearAll } = useTransactions();
   const {
     monthlyBudget,
     categoryLimits,
     goals,
     autocuts,
     clearBudgetData,
-    loadSampleBudget,
   } = useBudget();
 
   const [notice, setNotice] = useState<string | null>(null);
@@ -223,19 +221,6 @@ export default function SettingScreen() {
         clearAll();
         clearBudgetData();
         notify("All data cleared.");
-      },
-    );
-  };
-
-  const restoreSample = () => {
-    confirmAction(
-      "Load sample data?",
-      "This replaces your current transactions, budgets, goals and AutoCuts with the built-in sample.",
-      "Load sample",
-      () => {
-        loadSample();
-        loadSampleBudget();
-        notify("Sample data loaded.");
       },
     );
   };
@@ -371,20 +356,6 @@ export default function SettingScreen() {
               last
             />
           </Group>
-
-          {/* Developer */}
-          {__DEV__ ? (
-            <Group label="DEVELOPER">
-              <SettingRow
-                icon="flask"
-                tone="purple"
-                title="Load sample data"
-                hint="Replaces everything with the demo ledger"
-                onPress={restoreSample}
-                last
-              />
-            </Group>
-          ) : null}
 
           {/* About */}
           <Group label="ABOUT">
@@ -649,12 +620,6 @@ function SettingIcon({
       {name === "trash" ? (
         <Path
           d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13M10 11v6M14 11v6"
-          {...stroke}
-        />
-      ) : null}
-      {name === "flask" ? (
-        <Path
-          d="M9 3h6M10 3v6.2L4.6 19a2 2 0 0 0 1.8 3h11.2a2 2 0 0 0 1.8-3L14 9.2V3M7.5 15h9"
           {...stroke}
         />
       ) : null}

@@ -1,4 +1,4 @@
-import { ThemedText } from "@/components/themed-text";
+import { ThemedText } from "@/components/common/themed-text";
 import { AppFont } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
 import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";

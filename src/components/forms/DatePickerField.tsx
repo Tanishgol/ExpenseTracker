@@ -6,14 +6,14 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { ThemedText } from "@/components/themed-text";
+import { ThemedText } from "@/components/common/themed-text";
 import {
   addDays,
   formatDisplayDate,
   parseISODate,
   toISODate,
   todayISO,
-} from "@/lib/dates";
+} from "@/utils/dates";
 import { useAppColors } from "@/hooks/theme-preference";
 
 const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];

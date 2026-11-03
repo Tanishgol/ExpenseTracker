@@ -7,29 +7,22 @@ import {
   type ReactNode,
 } from "react";
 
-import type { TransactionItem } from "@/components/ui/TransactionRow";
-import { formatDisplayDate } from "@/lib/dates";
-import { SAMPLE_TRANSACTIONS } from "@/lib/sample-data";
-import { loadJson, saveJson } from "@/lib/persist";
+import { STORAGE_KEYS } from "@/constants/storage";
+import { formatDisplayDate } from "@/utils/dates";
+import { loadJson, saveJson } from "@/services/storage/persist";
+import { withoutLegacyTransactions } from "@/services/storage/legacy-sample";
+import type {
+  NewTransaction,
+  TransactionItem,
+  TransactionRecord,
+  TransactionType,
+} from "@/types/transaction";
 
-export type TransactionType = "expense" | "income";
-
-export type TransactionRecord = {
-  id: string;
-  title: string;
-  category: string;
-  type: TransactionType;
-  amount: number;
-  date: string;
-  description: string;
-  createdAt: string;
-  recurringId?: string;
-  occurrenceDate?: string;
-};
-
-export type NewTransaction = Omit<TransactionRecord, "id" | "createdAt"> & {
-  id?: string;
-  createdAt?: string;
+export type {
+  NewTransaction,
+  TransactionItem,
+  TransactionRecord,
+  TransactionType,
 };
 
 type TransactionsValue = {
@@ -38,7 +31,6 @@ type TransactionsValue = {
   addTransaction: (input: NewTransaction) => Promise<TransactionRecord>;
   removeTransaction: (id: string) => void;
   clearAll: () => void;
-  loadSample: () => void;
   totals: {
     income: number;
     expenses: number;
@@ -49,7 +41,7 @@ type TransactionsValue = {
   listItems: TransactionItem[];
 };
 
-const STORAGE_KEY = "expensetracker.transactions.v2";
+const STORAGE_KEY = STORAGE_KEYS.transactions;
 
 
 function toListItem(tx: TransactionRecord): TransactionItem {
@@ -79,9 +71,9 @@ export function TransactionsProvider({ children }: { children: ReactNode }) {
     loadJson<TransactionRecord[]>(STORAGE_KEY).then((stored) => {
       if (cancelled) return;
       if (Array.isArray(stored)) {
-        setTransactions(stored);
+        setTransactions(withoutLegacyTransactions(stored));
       } else {
-        setTransactions(SAMPLE_TRANSACTIONS);
+        setTransactions([]);
       }
       setReady(true);
     });
@@ -133,7 +125,6 @@ export function TransactionsProvider({ children }: { children: ReactNode }) {
         setTransactions((current) => current.filter((tx) => tx.id !== id));
       },
       clearAll: () => setTransactions([]),
-      loadSample: () => setTransactions(SAMPLE_TRANSACTIONS),
       totals: {
         income,
         expenses,

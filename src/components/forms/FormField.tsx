@@ -1,6 +1,6 @@
 import { type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
-import { ThemedText } from "@/components/themed-text";
+import { ThemedText } from "@/components/common/themed-text";
 import { useAppColors } from "@/hooks/theme-preference";
 
 export function FormField({
