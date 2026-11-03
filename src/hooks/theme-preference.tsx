@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo } from "react";
-import { Appearance, useColorScheme as useSystemColorScheme } from "react-native";
+import { Appearance } from "react-native";
 
 import { AppPalettes, type AppPalette } from "@/constants/theme";
 import {
@@ -7,7 +7,7 @@ import {
   type ThemePreference,
 } from "@/store/settings";
 
-type ColorScheme = "light" | "dark";
+type ColorScheme = ThemePreference;
 
 type ThemePreferenceValue = {
   scheme: ColorScheme;
@@ -26,33 +26,27 @@ export function ThemePreferenceProvider({
   children: React.ReactNode;
 }) {
   const { themePreference, setThemePreference, ready } = useSettings();
-  const systemScheme = useSystemColorScheme();
-  const scheme: ColorScheme =
-    themePreference === "system"
-      ? systemScheme === "dark"
-        ? "dark"
-        : "light"
-      : themePreference;
+  const scheme: ColorScheme = themePreference === "dark" ? "dark" : "light";
 
   useEffect(() => {
     if (!ready) return;
     const setNativeScheme = Appearance.setColorScheme as
       | ((scheme: "light" | "dark" | null) => void)
       | undefined;
-    setNativeScheme?.(themePreference === "system" ? null : themePreference);
-  }, [ready, themePreference]);
+    setNativeScheme?.(scheme);
+  }, [ready, scheme]);
 
   const value = useMemo<ThemePreferenceValue>(
     () => ({
       scheme,
-      preference: themePreference,
+      preference: scheme,
       colors: AppPalettes[scheme],
       setScheme: (next) => setThemePreference(next),
       setPreference: setThemePreference,
       toggleScheme: () =>
         setThemePreference(scheme === "dark" ? "light" : "dark"),
     }),
-    [scheme, setThemePreference, themePreference],
+    [scheme, setThemePreference],
   );
 
   return (
@@ -72,14 +66,10 @@ export function useThemePreference() {
 
 export function usePreferredColorScheme(): ColorScheme {
   const value = useContext(ThemePreferenceContext);
-  const systemScheme = useSystemColorScheme();
-  if (value) return value.scheme;
-  return systemScheme === "dark" ? "dark" : "light";
+  return value?.scheme ?? "light";
 }
 
 export function useAppColors(): AppPalette {
   const value = useContext(ThemePreferenceContext);
-  const systemScheme = useSystemColorScheme();
-  if (value) return value.colors;
-  return AppPalettes[systemScheme === "dark" ? "dark" : "light"];
+  return value?.colors ?? AppPalettes.light;
 }

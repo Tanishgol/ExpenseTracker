@@ -3,6 +3,7 @@ import { ThemedText } from "@/components/common/themed-text";
 import { AppCard } from "@/components/ui/AppCard";
 import { FormField } from "@/components/forms/FormField";
 import { FormSheet } from "@/components/forms/FormSheet";
+import { useToast } from "@/components/ui/Toast";
 import { APP_CURRENCY, AppSpacing, BottomTabInset } from "@/constants/theme";
 import { useAppColors, useThemePreference } from "@/hooks/theme-preference";
 import { useBudget } from "@/store/budget";
@@ -10,7 +11,7 @@ import { useProfile } from "@/store/profile";
 import { type ThemePreference } from "@/store/settings";
 import { type TransactionRecord, useTransactions } from "@/store/transactions";
 import Constants from "expo-constants";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useState } from "react";
 import {
   Alert,
   Pressable,
@@ -32,7 +33,6 @@ type IconName =
   | "rupee";
 
 const THEMES: { key: ThemePreference; label: string }[] = [
-  { key: "system", label: "System" },
   { key: "light", label: "Light" },
   { key: "dark", label: "Dark" },
 ];
@@ -42,7 +42,6 @@ const PREVIEW = {
   dark: { bg: "#0a0a0a", card: "#1c1c1e", line: "#3a3a3c", accent: "#22c55e" },
   light: { bg: "#f2f2f4", card: "#ffffff", line: "#d4d4d8", accent: "#16a34a" },
 } as const;
-type Palette = (typeof PREVIEW)[keyof typeof PREVIEW];
 
 const plural = (n: number, one: string, many = `${one}s`) =>
   `${n} ${n === 1 ? one : many}`;
@@ -97,6 +96,7 @@ function confirmAction(
 export default function SettingScreen() {
   const colors = useAppColors();
   const { preference, setPreference } = useThemePreference();
+  const { showToast } = useToast();
   const profile = useProfile();
   const { transactions, clearAll } = useTransactions();
   const {
@@ -107,7 +107,6 @@ export default function SettingScreen() {
     clearBudgetData,
   } = useBudget();
 
-  const [notice, setNotice] = useState<string | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [draft, setDraft] = useState({
@@ -115,18 +114,9 @@ export default function SettingScreen() {
     displayName: profile.displayName,
   });
   const [nameError, setNameError] = useState("");
-  const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => {
-    return () => {
-      if (noticeTimer.current) clearTimeout(noticeTimer.current);
-    };
-  }, []);
-
-  const notify = (text: string) => {
-    setNotice(text);
-    if (noticeTimer.current) clearTimeout(noticeTimer.current);
-    noticeTimer.current = setTimeout(() => setNotice(null), 3200);
+  const notify = (text: string, kind: "success" | "error" = "success") => {
+    showToast(text, kind);
   };
 
   const version =
@@ -163,7 +153,7 @@ export default function SettingScreen() {
       const result = await Share.share({ title, message });
       if (result.action === Share.sharedAction) notify("Export shared.");
     } catch {
-      notify("Could not open the share sheet.");
+      notify("Could not open the share sheet.", "error");
     }
   };
 
@@ -300,7 +290,7 @@ export default function SettingScreen() {
                 })}
               </View>
               <ThemedText style={[styles.themeHint, { color: colors.muted }]}>
-                System follows your phone’s day and night setting.
+                Your choice stays on this phone. It does not follow the system theme.
               </ThemedText>
             </View>
           </Group>
@@ -375,24 +365,6 @@ export default function SettingScreen() {
           </Group>
         </ScrollView>
       </SafeAreaView>
-
-      {/* Toast: visible wherever you have scrolled to */}
-      {notice ? (
-        <View pointerEvents="none" style={styles.toast}>
-          <View
-            accessibilityRole="alert"
-            accessibilityLiveRegion="polite"
-            style={[
-              styles.toastBox,
-              { backgroundColor: colors.incomeTint, borderColor: colors.green },
-            ]}
-          >
-            <ThemedText style={{ color: colors.green, fontWeight: "700" }}>
-              {notice}
-            </ThemedText>
-          </View>
-        </View>
-      ) : null}
 
       <FormSheet
         visible={editorOpen}
@@ -649,28 +621,20 @@ function SettingIcon({
 }
 
 function ThemePreview({ mode }: { mode: ThemePreference }) {
-  const palettes: Palette[] =
-    mode === "system"
-      ? [PREVIEW.dark, PREVIEW.light]
-      : [mode === "dark" ? PREVIEW.dark : PREVIEW.light];
+  const palette = mode === "dark" ? PREVIEW.dark : PREVIEW.light;
   return (
     <View style={styles.preview}>
-      {palettes.map((p, index) => (
+      <View style={[styles.previewHalf, { backgroundColor: palette.bg }]}>
         <View
-          key={index}
-          style={[styles.previewHalf, { backgroundColor: p.bg }]}
+          style={[
+            styles.previewCard,
+            { backgroundColor: palette.card, borderColor: palette.line },
+          ]}
         >
-          <View
-            style={[
-              styles.previewCard,
-              { backgroundColor: p.card, borderColor: p.line },
-            ]}
-          >
-            <View style={[styles.previewBar, { backgroundColor: p.accent }]} />
-            <View style={[styles.previewLine, { backgroundColor: p.line }]} />
-          </View>
+          <View style={[styles.previewBar, { backgroundColor: palette.accent }]} />
+          <View style={[styles.previewLine, { backgroundColor: palette.line }]} />
         </View>
-      ))}
+      </View>
     </View>
   );
 }
@@ -761,20 +725,4 @@ const styles = StyleSheet.create({
   themeHint: { fontSize: 12, lineHeight: 16 },
 
   sheetHint: { fontSize: 12, lineHeight: 16 },
-
-  toast: {
-    position: "absolute",
-    left: AppSpacing.s4,
-    right: AppSpacing.s4,
-    bottom: BottomTabInset + AppSpacing.s3,
-    alignItems: "center",
-  },
-  toastBox: {
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    maxWidth: 720,
-    width: "100%",
-  },
 });

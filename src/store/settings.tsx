@@ -10,7 +10,7 @@ import {
 import { STORAGE_KEYS } from "@/constants/storage";
 import { loadJson, saveJson } from "@/services/storage/persist";
 
-export type ThemePreference = "system" | "light" | "dark";
+export type ThemePreference = "light" | "dark";
 
 export type AppSettings = {
   themePreference: ThemePreference;
@@ -25,8 +25,12 @@ type SettingsValue = AppSettings & {
 const STORAGE_KEY = STORAGE_KEYS.settings;
 
 const DEFAULTS: AppSettings = {
-  themePreference: "dark",
+  themePreference: "light",
 };
+
+function savedTheme(value: unknown): ThemePreference {
+  return value === "dark" ? "dark" : "light";
+}
 
 const SettingsContext = createContext<SettingsValue | null>(null);
 
@@ -39,7 +43,11 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     loadJson<AppSettings>(STORAGE_KEY).then((stored) => {
       if (cancelled) return;
       if (stored) {
-        setSettings({ ...DEFAULTS, ...stored });
+        setSettings({
+          ...DEFAULTS,
+          ...stored,
+          themePreference: savedTheme(stored.themePreference),
+        });
       }
       setReady(true);
     });

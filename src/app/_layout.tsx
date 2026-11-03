@@ -5,6 +5,7 @@ import { View } from "react-native";
 
 import { AnimatedSplashOverlay } from "@/components/layout/animated-icon";
 import AppTabs from "@/components/layout/app-tabs";
+import { ToastProvider } from "@/components/ui/Toast";
 import {
   ThemePreferenceProvider,
   useAppColors,
@@ -49,8 +50,10 @@ function AppShell() {
     >
       <StatusBar style={scheme === "dark" ? "light" : "dark"} />
       <View style={{ flex: 1, backgroundColor: colors.bgApp }}>
-        <AnimatedSplashOverlay />
-        {dataReady ? <AppTabs /> : null}
+        <ToastProvider>
+          <AnimatedSplashOverlay />
+          {dataReady ? <AppTabs /> : null}
+        </ToastProvider>
       </View>
     </ThemeProvider>
   );

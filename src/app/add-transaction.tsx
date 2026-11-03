@@ -1,5 +1,6 @@
 import { ThemedText } from "@/components/common/themed-text";
 import { AppCard } from "@/components/ui/AppCard";
+import { useToast } from "@/components/ui/Toast";
 import { DatePickerField } from "@/components/forms/DatePickerField";
 import { FormField } from "@/components/forms/FormField";
 import { SelectMenu } from "@/components/forms/SelectMenu";
@@ -41,23 +42,22 @@ type FormErrors = {
   date?: string;
 };
 
-type Notice = { kind: "success" | "error"; text: string };
-
 const TYPE_OPTIONS = ["Expense", "Income"] as const;
 type TypeLabel = (typeof TYPE_OPTIONS)[number];
 
 const TITLE_MAX = 60;
 const AMOUNT_MAX = 10;
 const DESCRIPTION_MAX = 200;
-const REDIRECT_DELAY_MS = 650;
 const FOCUS_SCROLL_DELAY_MS = 120;
 const FOCUS_SCROLL_OFFSET = 16;
 
 export default function AddTransactionScreen() {
   const colors = useAppColors();
   const { addTransaction } = useTransactions();
+  const { showToast } = useToast();
   const { defaultTransactionType, ready: profileReady } = useProfile();
   const seededType = useRef(false);
+  const submitting = useRef(false);
 
   const [title, setTitle] = useState("");
   const [typeLabel, setTypeLabel] = useState<TypeLabel>("Expense");
@@ -67,11 +67,9 @@ export default function AddTransactionScreen() {
   const [description, setDescription] = useState("");
   const [errors, setErrors] = useState<FormErrors>({});
   const [saving, setSaving] = useState(false);
-  const [notice, setNotice] = useState<Notice | null>(null);
 
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const amountRef = useRef<ComponentRef<typeof TextInput>>(null);
-  const redirectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Positions used to scroll a field into view when it gets focus.
@@ -87,22 +85,12 @@ export default function AddTransactionScreen() {
     seededType.current = true;
   }, [defaultTransactionType, profileReady]);
 
-  // Clear pending timers if the screen unmounts first.
   useEffect(() => {
     return () => {
-      if (redirectTimer.current) clearTimeout(redirectTimer.current);
       if (focusTimer.current) clearTimeout(focusTimer.current);
     };
   }, []);
 
-  // Scroll to the banner once it has rendered (it sits just above the buttons).
-  useEffect(() => {
-    if (notice?.kind === "error") {
-      scrollRef.current?.scrollToEnd({ animated: true });
-    }
-  }, [notice]);
-
-  // Wait briefly so the keyboard has finished opening before scrolling.
   const scrollToField = (key: string) => {
     if (focusTimer.current) clearTimeout(focusTimer.current);
     focusTimer.current = setTimeout(() => {
@@ -114,9 +102,7 @@ export default function AddTransactionScreen() {
     }, FOCUS_SCROLL_DELAY_MS);
   };
 
-  // Called on any edit: drop the banner and that field's error.
   const touch = (...fields: (keyof FormErrors)[]) => {
-    setNotice((n) => (n ? null : n));
     if (fields.length === 0) return;
     setErrors((prev) => {
       if (!fields.some((f) => prev[f])) return prev;
@@ -145,23 +131,30 @@ export default function AddTransactionScreen() {
     return next;
   };
 
+  const resetForm = () => {
+    setTitle("");
+    setTypeLabel(defaultTransactionType === "income" ? "Income" : "Expense");
+    setCategory("");
+    setAmount("");
+    setDate(todayISO());
+    setDescription("");
+    setErrors({});
+  };
+
   const onSubmit = async () => {
-    if (saving) return;
+    if (saving || submitting.current) return;
     const nextErrors = validate();
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) {
-      setNotice({
-        kind: "error",
-        text: "Please fix the highlighted fields and try again.",
-      });
+      showToast("Please fix the highlighted fields and try again.", "error");
       return;
     }
 
     const parsed = parseAmount(amount);
     if (parsed == null) return;
 
+    submitting.current = true;
     setSaving(true);
-    setNotice(null);
     try {
       await addTransaction({
         title: title.trim(),
@@ -171,14 +164,14 @@ export default function AddTransactionScreen() {
         date,
         description: description.trim(),
       });
-      setNotice({ kind: "success", text: "Transaction added successfully." });
-      redirectTimer.current = setTimeout(goBack, REDIRECT_DELAY_MS);
+      resetForm();
+      showToast("Transaction added successfully!", "success");
+      goBack();
     } catch (error) {
       console.error("Failed to save transaction", error);
-      setNotice({
-        kind: "error",
-        text: "Could not save this transaction. Please try again.",
-      });
+      showToast("Could not save this transaction. Please try again.", "error");
+    } finally {
+      submitting.current = false;
       setSaving(false);
     }
   };
@@ -378,33 +371,6 @@ export default function AddTransactionScreen() {
               </AppCard>
             </View>
 
-            {notice ? (
-              <View
-                accessibilityRole="alert"
-                accessibilityLiveRegion="polite"
-                style={[
-                  styles.notice,
-                  {
-                    backgroundColor:
-                      notice.kind === "success"
-                        ? colors.incomeTint
-                        : colors.redTint,
-                    borderColor:
-                      notice.kind === "success" ? colors.green : colors.red,
-                  },
-                ]}
-              >
-                <ThemedText
-                  style={{
-                    color: notice.kind === "success" ? colors.green : colors.red,
-                    fontWeight: "700",
-                  }}
-                >
-                  {notice.text}
-                </ThemedText>
-              </View>
-            ) : null}
-
             <View style={styles.actions}>
               <TouchableOpacity
                 accessibilityRole="button"
@@ -461,12 +427,6 @@ const styles = StyleSheet.create({
   heading: { gap: 4 },
   title: { fontSize: 24, fontWeight: "700" },
   subtitle: { fontSize: 13, lineHeight: 18 },
-  notice: {
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-  },
   formCard: { padding: 16, gap: 16, borderRadius: 16 },
   input: {
     minHeight: 48,
