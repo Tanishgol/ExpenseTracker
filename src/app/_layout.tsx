@@ -18,7 +18,7 @@ import { TransactionsProvider, useTransactions } from "@/store/transactions";
 SplashScreen.preventAutoHideAsync();
 
 export const unstable_settings = {
-  initialRouteName: "dashboard",
+  anchor: "dashboard",
 };
 
 function AppShell() {

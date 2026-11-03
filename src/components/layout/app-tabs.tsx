@@ -12,6 +12,7 @@ export default function AppTabs() {
     <View style={{ flex: 1, backgroundColor: colors.bgApp }}>
       <AppHeader />
       <Tabs
+        backBehavior="initialRoute"
         tabBar={(props) => <BottomTabBar {...props} />}
         screenOptions={{
           headerShown: false,

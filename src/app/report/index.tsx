@@ -10,6 +10,9 @@ import {
   getCategoryColor,
 } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
+import { useMonthlyBudget } from "@/store/budget";
+import { useProfile } from "@/store/profile";
+import { useTransactions } from "@/store/transactions";
 import {
   currentMonthKey,
   daysBetweenInclusive,
@@ -28,9 +31,6 @@ import {
   summarize,
   type ReportPeriodId,
 } from "@/utils/report";
-import { useMonthlyBudget } from "@/store/budget";
-import { useProfile } from "@/store/profile";
-import { useTransactions } from "@/store/transactions";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
