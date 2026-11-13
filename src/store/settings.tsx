@@ -9,11 +9,17 @@ import {
 
 import { STORAGE_KEYS } from "@/constants/storage";
 import { loadJson, saveJson } from "@/services/storage/persist";
+import { isCurrencyCode, type CurrencyCode } from "@/utils/currency";
 
 export type ThemePreference = "light" | "dark";
 
+export type AppLanguage = "en-AU";
+
 export type AppSettings = {
   themePreference: ThemePreference;
+  currency: CurrencyCode;
+  language: AppLanguage;
+  accountCleared: boolean;
 };
 
 type SettingsValue = AppSettings & {
@@ -26,10 +32,17 @@ const STORAGE_KEY = STORAGE_KEYS.settings;
 
 const DEFAULTS: AppSettings = {
   themePreference: "light",
+  currency: "AUD",
+  language: "en-AU",
+  accountCleared: false,
 };
 
 function savedTheme(value: unknown): ThemePreference {
   return value === "dark" ? "dark" : "light";
+}
+
+function savedCurrency(value: unknown): CurrencyCode {
+  return isCurrencyCode(value) ? value : "AUD";
 }
 
 const SettingsContext = createContext<SettingsValue | null>(null);
@@ -47,6 +60,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
           ...DEFAULTS,
           ...stored,
           themePreference: savedTheme(stored.themePreference),
+          currency: savedCurrency(stored.currency),
+          language: "en-AU",
+          accountCleared: stored.accountCleared === true,
         });
       }
       setReady(true);

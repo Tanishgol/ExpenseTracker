@@ -12,7 +12,7 @@ import { FormField } from "@/components/forms/FormField";
 import { FormSheet } from "@/components/forms/FormSheet";
 import { SelectMenu } from "@/components/forms/SelectMenu";
 import { EXPENSE_CATEGORIES } from "@/constants/categories";
-import { formatINR } from "@/constants/theme";
+import { useCurrency } from "@/hooks/use-currency";
 import { useAppColors } from "@/hooks/theme-preference";
 import { formatDisplayDate, todayISO } from "@/utils/dates";
 import { parseAmount, sanitizeAmount } from "@/utils/money";
@@ -89,6 +89,7 @@ function dueText(row: Row) {
 
 export function AutoCutSection() {
   const colors = useAppColors();
+  const formatINR = useCurrency().format;
   const {
     autocuts,
     addAutocut,
@@ -651,6 +652,7 @@ function CutRow({
   onPress: () => void;
 }) {
   const colors = useAppColors();
+  const formatINR = useCurrency().format;
   const { item, isActive, days } = row;
   const soon = isActive && days <= SOON_DAYS;
   const dueColor = !isActive

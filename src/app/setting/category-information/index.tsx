@@ -10,9 +10,9 @@ import {
   AppSpacing,
   BottomTabInset,
   colorWithAlpha,
-  formatINR,
   getCategoryColor,
 } from "@/constants/theme";
+import { useCurrency } from "@/hooks/use-currency";
 import { useAppColors } from "@/hooks/theme-preference";
 import { useProfile } from "@/store/profile";
 import { useTransactions } from "@/store/transactions";
@@ -48,6 +48,7 @@ function hitsFor(typical: readonly string[], q: string) {
 
 export default function CategoryInformationScreen() {
   const colors = useAppColors();
+  const formatINR = useCurrency().format;
   const { transactions } = useTransactions();
   const { hideBalances } = useProfile();
   const [query, setQuery] = useState("");
@@ -62,7 +63,7 @@ export default function CategoryInformationScreen() {
   const monthSpent: Record<string, number> = {};
   let monthTotal = 0;
   for (const tx of transactions) {
-    if (tx.type !== "expense") continue;
+    if (tx.type !== "expense" || tx.transferId) continue;
     counts[tx.category] = (counts[tx.category] ?? 0) + 1;
     if (tx.date.startsWith(monthKey)) {
       monthSpent[tx.category] = (monthSpent[tx.category] ?? 0) + tx.amount;

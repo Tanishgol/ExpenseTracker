@@ -225,15 +225,18 @@ export function CategoryIcon({
   category,
   size = 18,
   boxSize = 36,
+  shape = "rounded",
 }: {
   category: string;
   size?: number;
   boxSize?: number;
+  shape?: "rounded" | "circle";
 }) {
   const colors = useAppColors();
   const color = getCategoryColor(category, colors);
   const Icon =
     ICONS[category] ?? (isIncomeCategory(category) ? IncomeIcon : OtherIcon);
+  const circle = shape === "circle";
 
   return (
     <View
@@ -242,12 +245,12 @@ export function CategoryIcon({
         {
           width: boxSize,
           height: boxSize,
-          borderRadius: boxSize * 0.28,
-          backgroundColor: colorWithAlpha(color, 0.12),
+          borderRadius: circle ? boxSize / 2 : boxSize * 0.28,
+          backgroundColor: circle ? color : colorWithAlpha(color, 0.12),
         },
       ]}
     >
-      <Icon color={color} size={size} />
+      <Icon color={circle ? "#ffffff" : color} size={size} />
     </View>
   );
 }

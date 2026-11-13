@@ -15,7 +15,8 @@ import { ThemedText } from "@/components/common/themed-text";
 import { AppCard } from "@/components/ui/AppCard";
 import { FormField } from "@/components/forms/FormField";
 import { FormSheet } from "@/components/forms/FormSheet";
-import { AppSpacing, BottomTabInset, formatINR } from "@/constants/theme";
+import { AppSpacing, BottomTabInset } from "@/constants/theme";
+import { useCurrency } from "@/hooks/use-currency";
 import { useAppColors, useThemePreference } from "@/hooks/theme-preference";
 import { useProfile } from "@/store/profile";
 import { useTransactions } from "@/store/transactions";
@@ -26,6 +27,7 @@ function isValidEmail(value: string) {
 
 export default function ProfileScreen() {
   const colors = useAppColors();
+  const formatINR = useCurrency().format;
   const { scheme, setScheme } = useThemePreference();
   const profile = useProfile();
   const { totals, listItems } = useTransactions();

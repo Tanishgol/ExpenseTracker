@@ -5,17 +5,21 @@ import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { MonthlyBalanceChart } from "@/components/ui/MonthlyBalanceChart";
 import { StatCard } from "@/components/ui/StatCard";
 import { TransactionRow } from "@/components/ui/TransactionRow";
-import { AppSpacing, BottomTabInset, formatINR } from "@/constants/theme";
+import { AppSpacing, BottomTabInset } from "@/constants/theme";
+import { useCurrency } from "@/hooks/use-currency";
 import { useAppColors } from "@/hooks/theme-preference";
 import { currentMonthKey, shiftMonthKey } from "@/utils/dates";
 import { useMonthlyBudget } from "@/store/budget";
 import { useProfile } from "@/store/profile";
 import { useTransactions } from "@/store/transactions";
+import { useWallets } from "@/store/wallets";
+import { summarizeWallets } from "@/utils/wallets";
 import { router, type Href } from "expo-router";
 import { useState } from "react";
 import {
   ScrollView,
   StyleSheet,
+  Pressable,
   TouchableOpacity,
   useWindowDimensions,
   View,
@@ -29,9 +33,10 @@ function useOnAccent() {
 
 function RupeeIcon() {
   const color = useOnAccent();
+  const { symbol } = useCurrency();
   return (
     <ThemedText style={{ color, fontWeight: "800", fontSize: 16 }}>
-      ₹
+      {symbol}
     </ThemedText>
   );
 }
@@ -108,7 +113,9 @@ export default function HomeScreen() {
   const pageWidth = layoutWidth || width;
   const isWide = pageWidth >= 960;
   const colors = useAppColors();
-  const { recent } = useTransactions();
+  const formatINR = useCurrency().format;
+  const { recent, transactions } = useTransactions();
+  const { wallets, transfers } = useWallets();
   const monthKey = currentMonthKey();
   const budgetMonth = useMonthlyBudget(monthKey);
   const lastMonth = useMonthlyBudget(shiftMonthKey(monthKey, -1));
@@ -123,6 +130,7 @@ export default function HomeScreen() {
   const { name, displayName, hideBalances } = useProfile();
   const greetingName = displayName.trim() || name.trim().split(/\s+/)[0] || name;
   const money = (value: number) => (hideBalances ? "••••••" : formatINR(value));
+  const walletSummary = summarizeWallets(wallets, transactions, transfers);
   const monthBalance = budgetMonth.income - budgetMonth.spent;
   const lastBalance = lastMonth.income - lastMonth.spent;
   const savingsRate =
@@ -206,6 +214,29 @@ export default function HomeScreen() {
               />
             </View>
           </View>
+
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push("/wallet" as Href)}
+            style={[
+              styles.walletBanner,
+              { backgroundColor: colors.bgCard, borderColor: colors.grid },
+            ]}
+          >
+            <View style={styles.walletCopy}>
+              <ThemedText style={[styles.cardTitle, { color: colors.text }]}>
+                Wallets
+              </ThemedText>
+              <ThemedText style={{ color: colors.muted }}>
+                {walletSummary.activeCount === 0
+                  ? "Track cash, bank accounts, and cards"
+                  : `${walletSummary.activeCount} active ${walletSummary.activeCount === 1 ? "wallet" : "wallets"}`}
+              </ThemedText>
+            </View>
+            <ThemedText style={{ color: colors.text, fontWeight: "800" }}>
+              {walletSummary.activeCount === 0 ? "Add" : money(walletSummary.total)}
+            </ThemedText>
+          </Pressable>
 
           <View style={[styles.middleRow, isWide && styles.middleRowWide]}>
             <AppCard style={[styles.sectionCard, isWide && styles.chartCard]}>
@@ -447,6 +478,17 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   statsGrid: { gap: 12 },
+  walletBanner: {
+    borderWidth: 1,
+    borderRadius: 22,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  walletCopy: { flex: 1, minWidth: 0, gap: 2 },
   statsStack: { gap: 12 },
   statsRow: { flexDirection: "row", alignItems: "stretch", gap: 12 },
   statInRow: { flex: 1, minWidth: 0 },

@@ -1,28 +1,19 @@
 import { ThemedText } from "@/components/common/themed-text";
-import { AppCard } from "@/components/ui/AppCard";
-import { useToast } from "@/components/ui/Toast";
 import { DatePickerField } from "@/components/forms/DatePickerField";
-import { FormField } from "@/components/forms/FormField";
-import { SelectMenu } from "@/components/forms/SelectMenu";
+import { useToast } from "@/components/ui/Toast";
+import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { categoriesForType, type TransactionType } from "@/constants/categories";
-import {
-  APP_CURRENCY,
-  AppSpacing,
-  BottomTabInset,
-} from "@/constants/theme";
+import { AppSpacing, BottomTabInset } from "@/constants/theme";
+import { useCurrency } from "@/hooks/use-currency";
 import { useAppColors } from "@/hooks/theme-preference";
 import { isValidISODate, todayISO } from "@/utils/dates";
 import { parseAmount, sanitizeAmount } from "@/utils/money";
 import { useProfile } from "@/store/profile";
 import { useTransactions } from "@/store/transactions";
-import { router, type Href } from "expo-router";
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ComponentRef,
-} from "react";
+import { useWallets } from "@/store/wallets";
+import { defaultWalletId } from "@/utils/wallets";
+import { router, useLocalSearchParams, type Href } from "expo-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -30,7 +21,6 @@ import {
   ScrollView,
   StyleSheet,
   TextInput,
-  TouchableOpacity,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -40,104 +30,133 @@ type FormErrors = {
   category?: string;
   amount?: string;
   date?: string;
+  wallet?: string;
 };
 
-const TYPE_OPTIONS = ["Expense", "Income"] as const;
-type TypeLabel = (typeof TYPE_OPTIONS)[number];
+const PAYMENT_METHODS = ["Card", "Cash", "Bank"] as const;
+type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
+const NOTE_MAX = 200;
 const TITLE_MAX = 60;
 const AMOUNT_MAX = 10;
-const DESCRIPTION_MAX = 200;
-const FOCUS_SCROLL_DELAY_MS = 120;
-const FOCUS_SCROLL_OFFSET = 16;
 
 export default function AddTransactionScreen() {
   const colors = useAppColors();
-  const { addTransaction } = useTransactions();
+  const { code: currencyCode } = useCurrency();
+  const { addTransaction, updateTransaction, transactions, ready } =
+    useTransactions();
+  const { wallets, ready: walletsReady } = useWallets();  
   const { showToast } = useToast();
   const { defaultTransactionType, ready: profileReady } = useProfile();
-  const seededType = useRef(false);
+  const params = useLocalSearchParams<{ id?: string | string[] }>();
+  const editId = typeof params.id === "string" ? params.id : params.id?.[0];
   const submitting = useRef(false);
 
+  const [type, setType] = useState<TransactionType>("expense");
   const [title, setTitle] = useState("");
-  const [typeLabel, setTypeLabel] = useState<TypeLabel>("Expense");
   const [category, setCategory] = useState("");
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(todayISO());
-  const [description, setDescription] = useState("");
+  const [payment, setPayment] = useState<PaymentMethod>("Card");
+  const [walletId, setWalletId] = useState("");
+  const [note, setNote] = useState("");
   const [errors, setErrors] = useState<FormErrors>({});
   const [saving, setSaving] = useState(false);
 
-  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
-  const amountRef = useRef<ComponentRef<typeof TextInput>>(null);
-  const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const categories = useMemo(() => categoriesForType(type), [type]);
+  const amountColor = type === "income" ? colors.green : colors.red;
+  const formKey = editId ?? `new:${defaultTransactionType}`;
+  const [appliedKey, setAppliedKey] = useState<string | null>(null);
+  const reportedMissing = useRef(false);
 
-  // Positions used to scroll a field into view when it gets focus.
-  const cardY = useRef(0);
-  const fieldY = useRef<Record<string, number>>({});
-
-  const type: TransactionType = typeLabel === "Income" ? "income" : "expense";
-  const categoryOptions = useMemo(() => categoriesForType(type), [type]);
-
-  useEffect(() => {
-    if (!profileReady || seededType.current) return;
-    setTypeLabel(defaultTransactionType === "income" ? "Income" : "Expense");
-    seededType.current = true;
-  }, [defaultTransactionType, profileReady]);
-
-  useEffect(() => {
-    return () => {
-      if (focusTimer.current) clearTimeout(focusTimer.current);
-    };
-  }, []);
-
-  const scrollToField = (key: string) => {
-    if (focusTimer.current) clearTimeout(focusTimer.current);
-    focusTimer.current = setTimeout(() => {
-      const y = cardY.current + (fieldY.current[key] ?? 0);
-      scrollRef.current?.scrollTo({
-        y: Math.max(0, y - FOCUS_SCROLL_OFFSET),
-        animated: true,
-      });
-    }, FOCUS_SCROLL_DELAY_MS);
-  };
-
-  const touch = (...fields: (keyof FormErrors)[]) => {
-    if (fields.length === 0) return;
-    setErrors((prev) => {
-      if (!fields.some((f) => prev[f])) return prev;
-      const next = { ...prev };
-      fields.forEach((f) => delete next[f]);
-      return next;
-    });
-  };
-
-  const goBack = () => {
+  const goBack = useCallback(() => {
     if (router.canGoBack()) {
       router.back();
       return;
     }
     router.replace("/transaction" as Href);
+  }, []);
+
+  if (profileReady && ready && walletsReady && appliedKey !== formKey) {
+    const activeWallets = wallets.filter((wallet) => !wallet.archived);
+    const fallbackWallet = defaultWalletId(wallets);
+    if (editId) {
+      const existing = transactions.find((tx) => tx.id === editId);
+      if (existing && !existing.transferId) {
+        setAppliedKey(formKey);
+        setType(existing.type);
+        setTitle(existing.title);
+        setCategory(existing.category);
+        setAmount(String(existing.amount));
+        setDate(existing.date);
+        setPayment(
+          existing.paymentMethod === "Cash" || existing.paymentMethod === "Bank"
+            ? existing.paymentMethod
+            : "Card",
+        );
+        setWalletId(
+          activeWallets.some((wallet) => wallet.id === existing.walletId)
+            ? existing.walletId ?? ""
+            : fallbackWallet,
+        );
+        setNote(existing.description);
+      }
+    } else {
+      setAppliedKey(formKey);
+      setType(defaultTransactionType);
+      setWalletId(fallbackWallet);
+    }
+  }
+
+  useEffect(() => {
+    if (!profileReady || !ready || !walletsReady || !editId || reportedMissing.current) {
+      return;
+    }
+    const existing = transactions.find((tx) => tx.id === editId);
+    if (!existing) {
+      reportedMissing.current = true;
+      showToast("That transaction is no longer available.", "error");
+      goBack();
+      return;
+    }
+    if (existing.transferId) {
+      reportedMissing.current = true;
+      showToast("Transfers are changed from Wallets.", "error");
+      router.replace("/wallet" as Href);
+    }
+  }, [editId, goBack, profileReady, ready, showToast, transactions, walletsReady]);
+
+  const clearError = (field: keyof FormErrors) => {
+    setErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
   };
 
   const validate = (): FormErrors => {
     const next: FormErrors = {};
-    if (!title.trim()) next.title = "Please enter a transaction title.";
-    if (!category) next.category = "Please select a category.";
-    if (parseAmount(amount) == null) {
-      next.amount = "Enter an amount greater than zero.";
+    if (!title.trim()) next.title = "Enter a title.";
+    if (!category) next.category = "Choose a category.";
+    if (parseAmount(amount) == null) next.amount = "Enter an amount greater than zero.";
+    if (!isValidISODate(date)) next.date = "Choose a valid date.";
+    const activeWallets = wallets.filter((wallet) => !wallet.archived);
+    if (activeWallets.length > 0 && !activeWallets.some((wallet) => wallet.id === walletId)) {
+      next.wallet = "Choose a wallet.";
     }
-    if (!isValidISODate(date)) next.date = "Please choose a valid date.";
     return next;
   };
 
   const resetForm = () => {
+    setType(defaultTransactionType);
     setTitle("");
-    setTypeLabel(defaultTransactionType === "income" ? "Income" : "Expense");
     setCategory("");
     setAmount("");
     setDate(todayISO());
-    setDescription("");
+    setPayment("Card");
+    setWalletId(defaultWalletId(wallets));
+    setNote("");
     setErrors({});
   };
 
@@ -155,17 +174,25 @@ export default function AddTransactionScreen() {
 
     submitting.current = true;
     setSaving(true);
+    const input = {
+      title: title.trim(),
+      category,
+      type,
+      amount: parsed,
+      date,
+      description: note.trim(),
+      paymentMethod: payment,
+      walletId: walletId || undefined,
+    };
     try {
-      await addTransaction({
-        title: title.trim(),
-        category,
-        type,
-        amount: parsed,
-        date,
-        description: description.trim(),
-      });
+      if (editId) {
+        updateTransaction(editId, input);
+        showToast("Transaction updated.", "success");
+      } else {
+        await addTransaction(input);
+        showToast("Transaction added successfully!", "success");
+      }
       resetForm();
-      showToast("Transaction added successfully!", "success");
       goBack();
     } catch (error) {
       console.error("Failed to save transaction", error);
@@ -184,226 +211,308 @@ export default function AddTransactionScreen() {
           behavior={Platform.OS === "ios" ? "padding" : "height"}
         >
           <ScrollView
-            ref={scrollRef}
             contentContainerStyle={styles.content}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
-            <View style={styles.heading}>
+            <View style={styles.header}>
               <ThemedText style={[styles.title, { color: colors.text }]}>
-                Add Transaction
+                {editId ? "Edit transaction" : "Add transaction"}
               </ThemedText>
-              <ThemedText style={[styles.subtitle, { color: colors.muted }]}>
-                Record an expense or income. Fields marked * are required.
-              </ThemedText>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close"
+                onPress={goBack}
+                hitSlop={8}
+                style={[styles.close, { backgroundColor: colors.bgInner }]}
+              >
+                <ThemedText style={{ color: colors.muted, fontSize: 18 }}>
+                  ×
+                </ThemedText>
+              </Pressable>
             </View>
 
-            <View onLayout={(e) => (cardY.current = e.nativeEvent.layout.y)}>
-              <AppCard style={styles.formCard}>
-                <View
-                  onLayout={(e) => {
-                    fieldY.current.title = e.nativeEvent.layout.y;
-                  }}
-                >
-                  <FormField label="Title" required error={errors.title}>
-                    <TextInput
-                      value={title}
-                      onChangeText={(value) => {
-                        setTitle(value);
-                        touch("title");
+            <View style={[styles.segment, { backgroundColor: colors.bgInner }]}>
+              {(["expense", "income"] as const).map((option) => {
+                const selected = type === option;
+                const label = option === "income" ? "Income" : "Expense";
+                return (
+                  <Pressable
+                    key={option}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    onPress={() => {
+                      if (option === type) return;
+                      setType(option);
+                      setCategory("");
+                      clearError("category");
+                    }}
+                    style={[
+                      styles.segmentItem,
+                      selected && { backgroundColor: colors.green },
+                    ]}
+                  >
+                    <ThemedText
+                      style={{
+                        color: selected ? colors.onAccent : colors.muted,
+                        fontWeight: "700",
                       }}
-                      onFocus={() => scrollToField("title")}
-                      placeholder="Enter transaction title"
-                      placeholderTextColor={colors.muted}
-                      maxLength={TITLE_MAX}
-                      returnKeyType="next"
-                      onSubmitEditing={() => amountRef.current?.focus()}
-                      accessibilityLabel="Title"
-                      style={[
-                        styles.input,
-                        {
-                          color: colors.text,
-                          backgroundColor: colors.bgInner,
-                          borderColor: errors.title ? colors.red : colors.grid,
-                        },
-                      ]}
-                    />
-                  </FormField>
-                </View>
+                    >
+                      {label}
+                    </ThemedText>
+                  </Pressable>
+                );
+              })}
+            </View>
 
-                <FormField label="Transaction Type" required>
-                  <View style={styles.typeRow}>
-                    {TYPE_OPTIONS.map((option) => {
-                      const selected = typeLabel === option;
-                      const isIncome = option === "Income";
-                      const accent = isIncome ? colors.green : colors.red;
+            <View style={styles.amountBlock}>
+              <ThemedText style={[styles.currencyCode, { color: amountColor }]}>
+                {currencyCode}
+              </ThemedText>
+              <TextInput
+                value={amount}
+                onChangeText={(value) => {
+                  setAmount(sanitizeAmount(value));
+                  clearError("amount");
+                }}
+                placeholder="0.00"
+                placeholderTextColor={colors.text}
+                keyboardType="decimal-pad"
+                inputMode="decimal"
+                maxLength={AMOUNT_MAX}
+                accessibilityLabel="Amount"
+                style={[styles.amountInput, { color: colors.text }]}
+              />
+              {errors.amount ? (
+                <ThemedText style={[styles.error, { color: colors.red }]}>
+                  {errors.amount}
+                </ThemedText>
+              ) : null}
+            </View>
+
+            <View style={styles.section}>
+              <ThemedText style={[styles.sectionLabel, { color: colors.text }]}>
+                Category
+              </ThemedText>
+              <View style={styles.categoryGrid}>
+                {categories.map((name) => {
+                  const selected = category === name;
+                  return (
+                    <Pressable
+                      key={name}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      accessibilityLabel={name}
+                      onPress={() => {
+                        setCategory(name);
+                        clearError("category");
+                      }}
+                      style={styles.categoryItem}
+                    >
+                      <View
+                        style={
+                          selected
+                            ? [
+                                styles.categorySelected,
+                                { borderColor: colors.green },
+                              ]
+                            : undefined
+                        }
+                      >
+                        <CategoryIcon
+                          category={name}
+                          shape="circle"
+                          size={20}
+                          boxSize={52}
+                        />
+                      </View>
+                      <ThemedText
+                        style={[
+                          styles.categoryLabel,
+                          { color: selected ? colors.text : colors.muted },
+                        ]}
+                        numberOfLines={2}
+                      >
+                        {name}
+                      </ThemedText>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              {errors.category ? (
+                <ThemedText style={[styles.error, { color: colors.red }]}>
+                  {errors.category}
+                </ThemedText>
+              ) : null}
+            </View>
+
+            <View style={styles.section}>
+              <ThemedText style={[styles.sectionLabel, { color: colors.text }]}>
+                Title
+              </ThemedText>
+              <TextInput
+                value={title}
+                onChangeText={(value) => {
+                  setTitle(value);
+                  clearError("title");
+                }}
+                placeholder="What was this for?"
+                placeholderTextColor={colors.muted}
+                maxLength={TITLE_MAX}
+                accessibilityLabel="Title"
+                style={[
+                  styles.note,
+                  {
+                    color: colors.text,
+                    backgroundColor: colors.bgInner,
+                    borderColor: errors.title ? colors.red : colors.grid,
+                  },
+                ]}
+              />
+              {errors.title ? (
+                <ThemedText style={[styles.error, { color: colors.red }]}>
+                  {errors.title}
+                </ThemedText>
+              ) : null}
+            </View>
+
+            <DatePickerField
+              presentation="row"
+              value={date}
+              onChange={(next) => {
+                setDate(next);
+                clearError("date");
+              }}
+            />
+            {errors.date ? (
+              <ThemedText style={[styles.error, { color: colors.red }]}>
+                {errors.date}
+              </ThemedText>
+            ) : null}
+
+            {wallets.some((wallet) => !wallet.archived) ? (
+              <View style={styles.section}>
+                <ThemedText style={[styles.sectionLabel, { color: colors.text }]}>
+                  Wallet
+                </ThemedText>
+                <View style={styles.paymentRow}>
+                  {wallets
+                    .filter((wallet) => !wallet.archived)
+                    .map((wallet) => {
+                      const selected = walletId === wallet.id;
                       return (
                         <Pressable
-                          key={option}
+                          key={wallet.id}
                           accessibilityRole="button"
                           accessibilityState={{ selected }}
                           onPress={() => {
-                            setTypeLabel(option);
-                            setCategory("");
-                            touch("category");
+                            setWalletId(wallet.id);
+                            clearError("wallet");
                           }}
                           style={[
-                            styles.typeChip,
+                            styles.paymentChip,
                             {
-                              borderColor: selected ? accent : colors.grid,
                               backgroundColor: selected
-                                ? isIncome
-                                  ? colors.incomeTint
-                                  : colors.redTint
+                                ? colors.green
                                 : colors.bgInner,
                             },
                           ]}
                         >
                           <ThemedText
                             style={{
-                              color: selected ? accent : colors.muted,
+                              color: selected ? colors.onAccent : colors.text,
                               fontWeight: "700",
                             }}
                           >
-                            {option}
+                            {wallet.name}
                           </ThemedText>
                         </Pressable>
                       );
                     })}
-                  </View>
-                </FormField>
+                </View>
+                {errors.wallet ? (
+                  <ThemedText style={[styles.error, { color: colors.red }]}>
+                    {errors.wallet}
+                  </ThemedText>
+                ) : null}
+              </View>
+            ) : null}
 
-                <FormField label="Category" required error={errors.category}>
-                  <SelectMenu
-                    value={category}
-                    placeholder="Select a category"
-                    options={categoryOptions}
-                    onChange={(value) => {
-                      setCategory(value);
-                      touch("category");
-                    }}
-                    accessibilityLabel="Category"
-                  />
-                </FormField>
-
-                <View
-                  onLayout={(e) => {
-                    fieldY.current.amount = e.nativeEvent.layout.y;
-                  }}
-                >
-                  <FormField label="Amount" required error={errors.amount}>
-                    <View
+            <View style={styles.section}>
+              <ThemedText style={[styles.sectionLabel, { color: colors.text }]}>
+                Payment
+              </ThemedText>
+              <View style={styles.paymentRow}>
+                {PAYMENT_METHODS.map((method) => {
+                  const selected = payment === method;
+                  return (
+                    <Pressable
+                      key={method}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      onPress={() => setPayment(method)}
                       style={[
-                        styles.amountWrap,
+                        styles.paymentChip,
                         {
-                          backgroundColor: colors.bgInner,
-                          borderColor: errors.amount ? colors.red : colors.grid,
+                          backgroundColor: selected
+                            ? colors.green
+                            : colors.bgInner,
                         },
                       ]}
                     >
                       <ThemedText
-                        style={[styles.currency, { color: colors.muted }]}
-                      >
-                        {APP_CURRENCY.symbol}
-                      </ThemedText>
-                      <TextInput
-                        ref={amountRef}
-                        value={amount}
-                        onChangeText={(value) => {
-                          setAmount(sanitizeAmount(value));
-                          touch("amount");
+                        style={{
+                          color: selected ? colors.onAccent : colors.text,
+                          fontWeight: "700",
                         }}
-                        onFocus={() => scrollToField("amount")}
-                        placeholder="Enter amount"
-                        placeholderTextColor={colors.muted}
-                        keyboardType="decimal-pad"
-                        inputMode="decimal"
-                        maxLength={AMOUNT_MAX}
-                        returnKeyType="done"
-                        accessibilityLabel="Amount"
-                        style={[styles.amountInput, { color: colors.text }]}
-                      />
-                    </View>
-                  </FormField>
-                </View>
-
-                <FormField label="Date" required error={errors.date}>
-                  <DatePickerField
-                    value={date}
-                    onChange={(next) => {
-                      setDate(next);
-                      touch("date");
-                    }}
-                  />
-                </FormField>
-
-                <View
-                  onLayout={(e) => {
-                    fieldY.current.description = e.nativeEvent.layout.y;
-                  }}
-                >
-                  <FormField label="Description">
-                    <TextInput
-                      value={description}
-                      onChangeText={(value) => {
-                        setDescription(value);
-                        touch();
-                      }}
-                      onFocus={() => scrollToField("description")}
-                      placeholder="Add a description (optional)"
-                      placeholderTextColor={colors.muted}
-                      maxLength={DESCRIPTION_MAX}
-                      multiline
-                      textAlignVertical="top"
-                      accessibilityLabel="Description"
-                      style={[
-                        styles.input,
-                        styles.textarea,
-                        {
-                          color: colors.text,
-                          backgroundColor: colors.bgInner,
-                          borderColor: colors.grid,
-                        },
-                      ]}
-                    />
-                  </FormField>
-                </View>
-              </AppCard>
+                      >
+                        {method}
+                      </ThemedText>
+                    </Pressable>
+                  );
+                })}
+              </View>
             </View>
 
-            <View style={styles.actions}>
-              <TouchableOpacity
-                accessibilityRole="button"
-                disabled={saving}
-                onPress={onSubmit}
+            <View style={styles.section}>
+              <ThemedText style={[styles.sectionLabel, { color: colors.text }]}>
+                Note
+              </ThemedText>
+              <TextInput
+                value={note}
+                onChangeText={setNote}
+                placeholder="Optional"
+                placeholderTextColor={colors.muted}
+                maxLength={NOTE_MAX}
+                accessibilityLabel="Note"
                 style={[
-                  styles.primary,
+                  styles.note,
                   {
-                    backgroundColor: colors.green,
-                    opacity: saving ? 0.65 : 1,
+                    color: colors.text,
+                    backgroundColor: colors.bgInner,
+                    borderColor: colors.grid,
                   },
                 ]}
-              >
-                <ThemedText
-                  style={[styles.primaryText, { color: colors.onAccent }]}
-                >
-                  {saving ? "Saving..." : "Add Transaction"}
-                </ThemedText>
-              </TouchableOpacity>
-              <TouchableOpacity
-                accessibilityRole="button"
-                disabled={saving}
-                onPress={goBack}
-                style={[
-                  styles.secondary,
-                  { borderColor: colors.grid, backgroundColor: colors.bgCard },
-                ]}
-              >
-                <ThemedText style={[styles.secondaryText, { color: colors.text }]}>
-                  Cancel
-                </ThemedText>
-              </TouchableOpacity>
+              />
             </View>
+
+            <Pressable
+              accessibilityRole="button"
+              disabled={saving}
+              onPress={onSubmit}
+              style={[
+                styles.save,
+                { backgroundColor: colors.green, opacity: saving ? 0.65 : 1 },
+              ]}
+            >
+              <ThemedText style={[styles.saveText, { color: colors.onAccent }]}>
+                {saving
+                  ? "Saving..."
+                  : editId
+                    ? "Save changes"
+                    : "Save transaction"}
+              </ThemedText>
+            </Pressable>
           </ScrollView>
         </KeyboardAvoidingView>
       </SafeAreaView>
@@ -419,61 +528,84 @@ const styles = StyleSheet.create({
     paddingHorizontal: AppSpacing.s4,
     paddingTop: AppSpacing.s3,
     paddingBottom: BottomTabInset + AppSpacing.s3,
-    gap: 14,
+    gap: 18,
     maxWidth: 720,
     width: "100%",
     alignSelf: "center",
   },
-  heading: { gap: 4 },
-  title: { fontSize: 24, fontWeight: "700" },
-  subtitle: { fontSize: 13, lineHeight: 18 },
-  formCard: { padding: 16, gap: 16, borderRadius: 16 },
-  input: {
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  title: { fontSize: 22, fontWeight: "700" },
+  close: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  segment: {
+    flexDirection: "row",
+    borderRadius: 14,
+    padding: 4,
+    gap: 4,
+  },
+  segmentItem: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 11,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  amountBlock: { alignItems: "center", gap: 2, paddingVertical: 8 },
+  currencyCode: { fontSize: 13, fontWeight: "700", letterSpacing: 0.4 },
+  amountInput: {
+    minWidth: 140,
+    textAlign: "center",
+    fontSize: 40,
+    lineHeight: 48,
+    fontWeight: "800",
+    paddingVertical: 0,
+  },
+  section: { gap: 12 },
+  sectionLabel: { fontSize: 16, fontWeight: "700" },
+  categoryGrid: { flexDirection: "row", flexWrap: "wrap" },
+  categoryItem: {
+    width: "25%",
+    alignItems: "center",
+    gap: 6,
+    marginBottom: 14,
+  },
+  categorySelected: {
+    borderWidth: 2,
+    borderRadius: 999,
+    padding: 2,
+  },
+  categoryLabel: { fontSize: 12, textAlign: "center" },
+  paymentRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  paymentChip: {
+    minHeight: 36,
+    borderRadius: 999,
+    paddingHorizontal: 16,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  note: {
     minHeight: 48,
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: 14,
     paddingHorizontal: 14,
     fontSize: 15,
   },
-  textarea: {
-    minHeight: 110,
-    paddingTop: 12,
-    paddingBottom: 12,
-  },
-  typeRow: { flexDirection: "row", gap: 10 },
-  typeChip: {
-    flex: 1,
-    minHeight: 48,
-    borderRadius: 12,
-    borderWidth: 1,
+  error: { fontSize: 12, fontWeight: "600" },
+  save: {
+    minHeight: 52,
+    borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
+    marginTop: 8,
   },
-  amountWrap: {
-    minHeight: 48,
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  currency: { fontSize: 16, fontWeight: "700" },
-  amountInput: { flex: 1, fontSize: 15, paddingVertical: 12 },
-  actions: { gap: 10 },
-  primary: {
-    minHeight: 50,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  primaryText: { fontSize: 16, fontWeight: "700" },
-  secondary: {
-    minHeight: 50,
-    borderRadius: 12,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  secondaryText: { fontSize: 16, fontWeight: "700" },
+  saveText: { fontSize: 16, fontWeight: "700" },
 });

@@ -10,7 +10,7 @@ import { DatePickerField } from "@/components/forms/DatePickerField";
 import { FormField } from "@/components/forms/FormField";
 import { FormSheet } from "@/components/forms/FormSheet";
 import { ProgressBar } from "@/components/ui/ProgressBar";
-import { formatINR } from "@/constants/theme";
+import { useCurrency } from "@/hooks/use-currency";
 import { useAppColors } from "@/hooks/theme-preference";
 import { formatDisplayDate, todayISO } from "@/utils/dates";
 import { parseAmount, sanitizeAmount } from "@/utils/money";
@@ -78,6 +78,7 @@ type Row = { goal: SavingGoal } & ReturnType<typeof describeGoal>;
 
 export function SavingGoalsSection() {
   const colors = useAppColors();
+  const formatINR = useCurrency().format;
   const { goals, addGoal, updateGoal, deleteGoal, addContribution } =
     useBudget();
   const [today] = useState(todayISO);
@@ -746,6 +747,7 @@ function GoalRow({
   onAdd: () => void;
 }) {
   const colors = useAppColors();
+  const formatINR = useCurrency().format;
   const { goal, status, percent, remaining } = row;
   const tone = toneFor(status, colors);
   const subColor =

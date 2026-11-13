@@ -1,7 +1,8 @@
 import { ThemedText } from "@/components/common/themed-text";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { ProgressBar } from "@/components/ui/ProgressBar";
-import { formatINR, getBudgetColor } from "@/constants/theme";
+import { getBudgetColor } from "@/constants/theme";
+import { useCurrency } from "@/hooks/use-currency";
 import { useAppColors } from "@/hooks/theme-preference";
 import { Pressable, StyleSheet, View } from "react-native";
 
@@ -23,6 +24,7 @@ export function CategoryRow({
   onPress?: () => void;
 }) {
   const colors = useAppColors();
+  const formatINR = useCurrency().format;
   const noLimit = limit <= 0;
   const percent = noLimit ? 0 : (spent / limit) * 100;
   const tone = getBudgetColor(percent);

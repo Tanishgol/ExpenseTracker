@@ -10,10 +10,12 @@ import { ThemedText } from "@/components/common/themed-text";
 import {
   addDays,
   formatDisplayDate,
+  formatLongDate,
   parseISODate,
   toISODate,
   todayISO,
 } from "@/utils/dates";
+import Svg, { Path, Rect } from "react-native-svg";
 import { useAppColors } from "@/hooks/theme-preference";
 
 const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
@@ -21,9 +23,11 @@ const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 export function DatePickerField({
   value,
   onChange,
+  presentation = "field",
 }: {
   value: string;
   onChange: (next: string) => void;
+  presentation?: "field" | "row";
 }) {
   const colors = useAppColors();
   const [open, setOpen] = useState(false);
@@ -58,13 +62,43 @@ export function DatePickerField({
           setOpen(true);
         }}
         style={[
-          styles.trigger,
+          presentation === "row" ? styles.row : styles.trigger,
           { backgroundColor: colors.bgInner, borderColor: colors.grid },
         ]}
       >
-        <ThemedText style={{ color: colors.text }}>
-          {formatDisplayDate(value)}
-        </ThemedText>
+        {presentation === "row" ? (
+          <>
+            <View style={styles.rowCopy}>
+              <ThemedText style={[styles.rowLabel, { color: colors.muted }]}>
+                Date
+              </ThemedText>
+              <ThemedText style={{ color: colors.text, fontWeight: "700" }}>
+                {formatLongDate(value)}
+              </ThemedText>
+            </View>
+            <Svg width={22} height={22} viewBox="0 0 24 24" fill="none">
+              <Rect
+                x={4}
+                y={5}
+                width={16}
+                height={15}
+                rx={2}
+                stroke={colors.muted}
+                strokeWidth={1.8}
+              />
+              <Path
+                d="M8 3.5V7M16 3.5V7M4 10h16"
+                stroke={colors.muted}
+                strokeWidth={1.8}
+                strokeLinecap="round"
+              />
+            </Svg>
+          </>
+        ) : (
+          <ThemedText style={{ color: colors.text }}>
+            {formatDisplayDate(value)}
+          </ThemedText>
+        )}
       </TouchableOpacity>
 
       <Modal
@@ -178,6 +212,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     justifyContent: "center",
   },
+  row: {
+    minHeight: 64,
+    borderWidth: 1,
+    borderRadius: 16,
+    paddingHorizontal: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  rowCopy: { flex: 1, gap: 2 },
+  rowLabel: { fontSize: 12 },
   overlay: {
     flex: 1,
     justifyContent: "center",

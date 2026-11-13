@@ -8,10 +8,17 @@ export type TransactionRecord = {
   amount: number;
   date: string;
   description: string;
+  paymentMethod?: string;
+  walletId?: string;
+  transferId?: string;
   createdAt: string;
   recurringId?: string;
   occurrenceDate?: string;
 };
+
+export function isTransfer(tx: { transferId?: string }): boolean {
+  return Boolean(tx.transferId);
+}
 
 export type NewTransaction = Omit<TransactionRecord, "id" | "createdAt"> & {
   id?: string;

@@ -192,11 +192,6 @@ const CATEGORY_TONES: Record<string, keyof AppPalette> = {
   Other: "muted",
 };
 
-export const APP_CURRENCY = {
-  code: "INR",
-  symbol: "₹",
-} as const;
-
 export function getCategoryColor(category: string, colors: AppPalette): string {
   const tone = CATEGORY_TONES[category];
   return tone ? String(colors[tone]) : colors.muted;
@@ -232,13 +227,3 @@ export const CategoryColors: Record<string, string> = Object.fromEntries(
     AppPalettes.dark[tone],
   ]),
 );
-
-export function formatINR(amount: number): string {
-  const abs = Math.abs(amount);
-  const hasCents = Math.round(abs * 100) % 100 !== 0;
-  const formatted = abs.toLocaleString("en-IN", {
-    minimumFractionDigits: hasCents ? 2 : 0,
-    maximumFractionDigits: 2,
-  });
-  return `${APP_CURRENCY.symbol}${formatted}`;
-}

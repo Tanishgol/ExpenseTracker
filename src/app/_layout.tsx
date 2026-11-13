@@ -15,6 +15,7 @@ import { BudgetProvider, useBudget } from "@/store/budget";
 import { ProfileProvider, useProfile } from "@/store/profile";
 import { SettingsProvider, useSettings } from "@/store/settings";
 import { TransactionsProvider, useTransactions } from "@/store/transactions";
+import { WalletProvider, useWallets } from "@/store/wallets";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -28,9 +29,14 @@ function AppShell() {
   const { ready: settingsReady } = useSettings();
   const { ready: profileReady } = useProfile();
   const { ready: transactionsReady } = useTransactions();
+  const { ready: walletsReady } = useWallets();
   const { ready: budgetReady } = useBudget();
   const dataReady =
-    settingsReady && profileReady && transactionsReady && budgetReady;
+    settingsReady &&
+    profileReady &&
+    transactionsReady &&
+    walletsReady &&
+    budgetReady;
 
   const navTheme = scheme === "dark" ? DarkTheme : DefaultTheme;
 
@@ -65,9 +71,11 @@ export default function TabLayout() {
       <ThemePreferenceProvider>
         <ProfileProvider>
           <TransactionsProvider>
-            <BudgetProvider>
-              <AppShell />
-            </BudgetProvider>
+            <WalletProvider>
+              <BudgetProvider>
+                <AppShell />
+              </BudgetProvider>
+            </WalletProvider>
           </TransactionsProvider>
         </ProfileProvider>
       </ThemePreferenceProvider>

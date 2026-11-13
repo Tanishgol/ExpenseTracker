@@ -3,4 +3,5 @@ export const STORAGE_KEYS = {
   budget: "expensetracker.budget.v1",
   profile: "expensetracker.profile.v1",
   settings: "expensetracker.settings.v1",
+  wallets: "expensetracker.wallets.v1",
 } as const;

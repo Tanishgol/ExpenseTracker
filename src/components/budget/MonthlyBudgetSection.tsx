@@ -14,7 +14,8 @@ import {
   TransactionRow,
   type TransactionItem,
 } from "@/components/ui/TransactionRow";
-import { formatINR, getBudgetColor } from "@/constants/theme";
+import { getBudgetColor } from "@/constants/theme";
+import { useCurrency } from "@/hooks/use-currency";
 import { useAppColors } from "@/hooks/theme-preference";
 import {
   currentMonthKey,
@@ -76,6 +77,7 @@ const isUnused = (item: Category) => item.limit <= 0 && item.spent <= 0;
 
 export function MonthlyBudgetSection() {
   const colors = useAppColors();
+  const formatINR = useCurrency().format;
   const { setMonthlyBudget, setCategoryLimit, copyInheritedLimits } =
     useBudget();
   const [monthKey, setMonthKey] = useState(currentMonthKey());
@@ -742,6 +744,7 @@ function CategoryRow({
   onPress: () => void;
 }) {
   const colors = useAppColors();
+  const formatINR = useCurrency().format;
   const unused = isUnused(item);
   const noLimit = item.limit <= 0;
   const tone = getBudgetColor(percent);

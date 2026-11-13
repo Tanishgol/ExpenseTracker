@@ -17,6 +17,7 @@ import type {
   TransactionRecord,
   TransactionType,
 } from "@/types/transaction";
+import { isTransfer } from "@/types/transaction";
 
 export type {
   NewTransaction,
@@ -29,7 +30,10 @@ type TransactionsValue = {
   ready: boolean;
   transactions: TransactionRecord[];
   addTransaction: (input: NewTransaction) => Promise<TransactionRecord>;
+  addTransactions: (inputs: NewTransaction[]) => TransactionRecord[];
+  updateTransaction: (id: string, input: NewTransaction) => TransactionRecord;
   removeTransaction: (id: string) => void;
+  removeTransferTransactions: (transferId: string) => void;
   clearAll: () => void;
   totals: {
     income: number;
@@ -89,10 +93,10 @@ export function TransactionsProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<TransactionsValue>(() => {
     const income = transactions
-      .filter((tx) => tx.type === "income")
+      .filter((tx) => tx.type === "income" && !isTransfer(tx))
       .reduce((sum, tx) => sum + tx.amount, 0);
     const expenses = transactions
-      .filter((tx) => tx.type === "expense")
+      .filter((tx) => tx.type === "expense" && !isTransfer(tx))
       .reduce((sum, tx) => sum + tx.amount, 0);
     const balance = income - expenses;
     const savingsRate = income > 0 ? (balance / income) * 100 : 0;
@@ -121,8 +125,51 @@ export function TransactionsProvider({ children }: { children: ReactNode }) {
         });
         return record;
       },
+      addTransactions: (inputs) => {
+        const records: TransactionRecord[] = inputs.map((input) => ({
+          ...input,
+          id:
+            input.id ??
+            `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          createdAt: input.createdAt ?? new Date().toISOString(),
+        }));
+        setTransactions((current) => {
+          const ids = new Set(current.map((tx) => tx.id));
+          const next = records.filter((record) => !ids.has(record.id));
+          return next.length === 0 ? current : [...next, ...current];
+        });
+        return records;
+      },
+      updateTransaction: (id, input) => {
+        const current = transactions.find((tx) => tx.id === id);
+        if (!current) {
+          throw new Error("Transaction not found");
+        }
+        const record: TransactionRecord = {
+          ...current,
+          ...input,
+          id: current.id,
+          createdAt: current.createdAt,
+        };
+        setTransactions((items) =>
+          items.map((tx) => (tx.id === id ? record : tx)),
+        );
+        return record;
+      },
       removeTransaction: (id) => {
-        setTransactions((current) => current.filter((tx) => tx.id !== id));
+        setTransactions((current) => {
+          const target = current.find((tx) => tx.id === id);
+          if (!target) return current;
+          if (target.transferId) {
+            return current.filter((tx) => tx.transferId !== target.transferId);
+          }
+          return current.filter((tx) => tx.id !== id);
+        });
+      },
+      removeTransferTransactions: (transferId) => {
+        setTransactions((current) =>
+          current.filter((tx) => tx.transferId !== transferId),
+        );
       },
       clearAll: () => setTransactions([]),
       totals: {

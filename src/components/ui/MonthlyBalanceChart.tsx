@@ -1,5 +1,5 @@
 import { ThemedText } from "@/components/common/themed-text";
-import { formatINR } from "@/constants/theme";
+import { useCurrency } from "@/hooks/use-currency";
 import { useAppColors } from "@/hooks/theme-preference";
 import { useProfile } from "@/store/profile";
 import { useTransactions } from "@/store/transactions";
@@ -72,25 +72,9 @@ function chartMax(peak: number) {
   return 10 * pow;
 }
 
-function compactAmount(value: number, unit: "L" | "k" | "n") {
-  if (value === 0) return "₹0";
-  if (unit === "L") {
-    const lakhs = value / 100000;
-    const label = Number.isInteger(lakhs) ? String(lakhs) : lakhs.toFixed(1);
-    return `₹${label}L`;
-  }
-  if (unit === "k") {
-    const thousands = value / 1000;
-    const label = Number.isInteger(thousands)
-      ? String(thousands)
-      : thousands.toFixed(1);
-    return `₹${label}k`;
-  }
-  return `₹${Math.round(value)}`;
-}
-
 export function MonthlyBalanceChart({ title, height = 300 }: Props) {
   const colors = useAppColors();
+  const { format: formatINR, formatCompact } = useCurrency();
   const { transactions } = useTransactions();
   const { hideBalances } = useProfile();
   const money = (value: number) => (hideBalances ? "••••••" : formatINR(value));
@@ -113,6 +97,7 @@ export function MonthlyBalanceChart({ title, height = 300 }: Props) {
       if (!tx.date.startsWith(prefix)) continue;
       const month = Number(tx.date.slice(5, 7)) - 1;
       if (month < 0 || month > 11) continue;
+      if (tx.transferId) continue;
       if (tx.type === "income") nextIncome[month] += tx.amount;
       else nextExpense[month] += tx.amount;
     }
@@ -127,8 +112,6 @@ export function MonthlyBalanceChart({ title, height = 300 }: Props) {
     () => [max, max * 0.75, max * 0.5, max * 0.25, 0],
     [max],
   );
-  const tickUnit: "L" | "k" | "n" =
-    max >= 100000 ? "L" : max >= 1000 ? "k" : "n";
 
   useEffect(() => {
     const sync = () => {
@@ -298,7 +281,7 @@ export function MonthlyBalanceChart({ title, height = 300 }: Props) {
                 fontSize={10}
                 textAnchor="end"
               >
-                {compactAmount(tick, tickUnit)}
+                {formatCompact(tick)}
               </SvgText>
             ))}
 

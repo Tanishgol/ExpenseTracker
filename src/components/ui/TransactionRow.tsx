@@ -1,7 +1,8 @@
 import { View, StyleSheet } from "react-native";
 import { ThemedText } from "@/components/common/themed-text";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
-import { formatINR, getCategoryColor } from "@/constants/theme";
+import { getCategoryColor } from "@/constants/theme";
+import { useCurrency } from "@/hooks/use-currency";
 import { useAppColors } from "@/hooks/theme-preference";
 import type { TransactionItem } from "@/types/transaction";
 
@@ -15,6 +16,7 @@ export function TransactionRow({
   variant?: "compact" | "card";
 }) {
   const colors = useAppColors();
+  const formatINR = useCurrency().format;
   const isIncome = tx.amount > 0;
   const accent = getCategoryColor(tx.category, colors);
   const amountLabel = `${isIncome ? "+" : "-"}${formatINR(tx.amount)}`;

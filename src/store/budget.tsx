@@ -24,6 +24,8 @@ import {
   useTransactions,
   type TransactionRecord,
 } from "@/store/transactions";
+import { useWallets } from "@/store/wallets";
+import { defaultWalletId } from "@/utils/wallets";
 
 export type SavingContribution = {
   id: string;
@@ -157,6 +159,7 @@ const BudgetContext = createContext<BudgetValue | null>(null);
 export function BudgetProvider({ children }: { children: ReactNode }) {
   const { ready: transactionsReady, transactions, addTransaction } =
     useTransactions();
+  const { ready: walletsReady, wallets } = useWallets();
   const [state, setState] = useState<BudgetState>(emptyBudget);
   const [ready, setReady] = useState(false);
   const processing = useRef(false);
@@ -197,7 +200,7 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
   }, [ready, state]);
 
   const processDueAutocuts = useCallback(async () => {
-    if (processing.current || !ready || !transactionsReady) return 0;
+    if (processing.current || !ready || !transactionsReady || !walletsReady) return 0;
     processing.current = true;
     let created = 0;
     try {
@@ -222,6 +225,7 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
               `AutoCut ${item.frequency} expense (recorded in-app, no bank withdrawal).`,
             recurringId: item.id,
             occurrenceDate,
+            walletId: defaultWalletId(wallets) || undefined,
           });
           created += 1;
         }
@@ -236,6 +240,8 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
     state.autocuts,
     transactions,
     transactionsReady,
+    wallets,
+    walletsReady,
   ]);
 
   useEffect(() => {
@@ -390,19 +396,20 @@ export function useMonthlyBudget(monthKey = currentMonthKey()) {
       (tx) => monthKeyFromISO(tx.date) === monthKey,
     );
     const income = monthTx
-      .filter((tx) => tx.type === "income")
+      .filter((tx) => tx.type === "income" && !tx.transferId)
       .reduce((sum, tx) => sum + tx.amount, 0);
     const spent = monthTx
-      .filter((tx) => tx.type === "expense")
+      .filter((tx) => tx.type === "expense" && !tx.transferId)
       .reduce((sum, tx) => sum + tx.amount, 0);
     const remaining = plan.monthlyBudget - spent;
     const categories = EXPENSE_CATEGORIES.map((name) => {
       const limit = plan.categoryLimits[name] ?? 0;
       const categorySpent = monthTx
-        .filter((tx) => tx.type === "expense" && tx.category === name)
+        .filter((tx) => tx.type === "expense" && !tx.transferId && tx.category === name)
         .reduce((sum, tx) => sum + tx.amount, 0);
       const recent = monthTx.filter(
-        (tx) => tx.type === "expense" && tx.category === name,
+        (tx) =>
+          tx.type === "expense" && !tx.transferId && tx.category === name,
       );
       return { name, limit, spent: categorySpent, recent };
     });

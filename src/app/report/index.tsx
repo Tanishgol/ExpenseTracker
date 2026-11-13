@@ -5,10 +5,10 @@ import { ProgressBar } from "@/components/ui/ProgressBar";
 import {
   AppSpacing,
   BottomTabInset,
-  formatINR,
   getBudgetColor,
   getCategoryColor,
 } from "@/constants/theme";
+import { useCurrency } from "@/hooks/use-currency";
 import { useAppColors } from "@/hooks/theme-preference";
 import { useMonthlyBudget } from "@/store/budget";
 import { useProfile } from "@/store/profile";
@@ -89,6 +89,7 @@ function dayCount(
 
 export default function ReportScreen() {
   const colors = useAppColors();
+  const formatINR = useCurrency().format;
   const { transactions } = useTransactions();
   const { hideBalances } = useProfile();
   const thisMonth = useMonthlyBudget();
@@ -124,7 +125,7 @@ export default function ReportScreen() {
     current.expenses > 0 ? (recurringSpend / current.expenses) * 100 : 0;
 
   const topExpenses = currentTx
-    .filter((tx) => tx.type === "expense")
+    .filter((tx) => tx.type === "expense" && !tx.transferId)
     .sort((a, b) => b.amount - a.amount)
     .slice(0, 5);
 
@@ -174,10 +175,10 @@ export default function ReportScreen() {
       key,
       label: shortMonth(key),
       income: inMonth
-        .filter((tx) => tx.type === "income")
+        .filter((tx) => tx.type === "income" && !tx.transferId)
         .reduce((sum, tx) => sum + tx.amount, 0),
       expense: inMonth
-        .filter((tx) => tx.type === "expense")
+        .filter((tx) => tx.type === "expense" && !tx.transferId)
         .reduce((sum, tx) => sum + tx.amount, 0),
     };
   });

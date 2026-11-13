@@ -1,4 +1,5 @@
 import type { TransactionRecord } from "@/types/transaction";
+import { isTransfer } from "@/types/transaction";
 import {
   addDays,
   daysBetweenInclusive,
@@ -67,14 +68,15 @@ export function percentChange(
 
 export function summarize(transactions: TransactionRecord[]) {
   const income = transactions
-    .filter((tx) => tx.type === "income")
+    .filter((tx) => tx.type === "income" && !isTransfer(tx))
     .reduce((sum, tx) => sum + tx.amount, 0);
   const expenses = transactions
-    .filter((tx) => tx.type === "expense")
+    .filter((tx) => tx.type === "expense" && !isTransfer(tx))
     .reduce((sum, tx) => sum + tx.amount, 0);
   const net = income - expenses;
   const savingsRate = income > 0 ? (net / income) * 100 : 0;
-  return { income, expenses, net, savingsRate, count: transactions.length };
+  const count = transactions.filter((tx) => !isTransfer(tx)).length;
+  return { income, expenses, net, savingsRate, count };
 }
 
 export function groupByCategory(
@@ -83,7 +85,7 @@ export function groupByCategory(
 ) {
   const map = new Map<string, number>();
   for (const tx of transactions) {
-    if (tx.type !== type) continue;
+    if (tx.type !== type || isTransfer(tx)) continue;
     map.set(tx.category, (map.get(tx.category) ?? 0) + tx.amount);
   }
   return [...map.entries()]

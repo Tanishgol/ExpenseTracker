@@ -1,28 +1,33 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState } from "react";
 import {
+  Modal,
+  Pressable,
   ScrollView,
   StyleSheet,
   TextInput,
-  TouchableOpacity,
-  useWindowDimensions,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useLocalSearchParams, type Href } from "expo-router";
 import Svg, { Path } from "react-native-svg";
 import { ThemedText } from "@/components/common/themed-text";
-import { AppCard } from "@/components/ui/AppCard";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
-import { type TransactionItem } from "@/components/ui/TransactionRow";
+import { useToast } from "@/components/ui/Toast";
 import { useTransactions } from "@/store/transactions";
-import {
-  AppSpacing,
-  BottomTabInset,
-  formatINR,
-  getCategoryColor,
-} from "@/constants/theme";
+import { useWallets } from "@/store/wallets";
+import { AppSpacing, BottomTabInset } from "@/constants/theme";
+import { useCurrency } from "@/hooks/use-currency";
 import { useAppColors } from "@/hooks/theme-preference";
+import { formatLongDate, parseISODate } from "@/utils/dates";
+import type { TransactionRecord } from "@/types/transaction";
 
+type TypeFilter = "all" | "income" | "expense";
+
+const FILTERS: { key: TypeFilter; label: string }[] = [
+  { key: "all", label: "All" },
+  { key: "income", label: "Income" },
+  { key: "expense", label: "Expenses" },
+];
 
 function SearchIcon({ color }: { color: string }) {
   return (
@@ -37,11 +42,11 @@ function SearchIcon({ color }: { color: string }) {
   );
 }
 
-function FilterIcon({ color }: { color: string }) {
+function SlidersIcon({ color }: { color: string }) {
   return (
-    <Svg width={18} height={18} viewBox="0 0 24 24" fill="none">
+    <Svg width={20} height={20} viewBox="0 0 24 24" fill="none">
       <Path
-        d="M4 6h16M7 12h10M10 18h4"
+        d="M4 7h10M18 7h2M4 17h2M10 17h10M14 7a2 2 0 1 1 4 0 2 2 0 0 1-4 0zM6 17a2 2 0 1 1 4 0 2 2 0 0 1-4 0z"
         stroke={color}
         strokeWidth={1.8}
         strokeLinecap="round"
@@ -50,497 +55,394 @@ function FilterIcon({ color }: { color: string }) {
   );
 }
 
-function DownloadIcon({ color }: { color: string }) {
-  return (
-    <Svg width={18} height={18} viewBox="0 0 24 24" fill="none">
-      <Path
-        d="M12 4v12M12 16l-4-4M12 16l4-4M5 20h14"
-        stroke={color}
-        strokeWidth={1.8}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </Svg>
-  );
+function dayHeading(isoDate: string): string {
+  const date = parseISODate(isoDate);
+  if (Number.isNaN(date.getTime())) return isoDate;
+  const sameYear = date.getFullYear() === new Date().getFullYear();
+  return date.toLocaleDateString("en-GB", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    ...(sameYear ? {} : { year: "numeric" as const }),
+  });
 }
 
-function EditIcon({ color }: { color: string }) {
-  return (
-    <Svg width={15} height={15} viewBox="0 0 24 24" fill="none">
-      <Path
-        d="M4 20h4l11-11-4-4L4 16v4zM14 5l4 4"
-        stroke={color}
-        strokeWidth={1.8}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </Svg>
-  );
+function signedAmount(
+  amount: number,
+  income: boolean,
+  format: (value: number) => string,
+): string {
+  return `${income ? "+" : "-"}${format(amount)}`;
 }
 
-function TrashIcon({ color }: { color: string }) {
-  return (
-    <Svg width={15} height={15} viewBox="0 0 24 24" fill="none">
-      <Path
-        d="M5 7h14M10 7V5h4v2M8 7l1 13h6l1-13"
-        stroke={color}
-        strokeWidth={1.8}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </Svg>
-  );
-}
-
-function CategoryBadge({ category }: { category: string }) {
-  const colors = useAppColors();
-  const accent = getCategoryColor(category, colors);
-  return (
-    <View
-      style={[
-        styles.badge,
-        { borderColor: `${accent}66`, backgroundColor: `${accent}18` },
-      ]}
-    >
-      <ThemedText style={[styles.badgeText, { color: accent }]}>
-        {category.toUpperCase()}
-      </ThemedText>
-    </View>
-  );
-}
-
-function IconButton({
-  children,
-  onPress,
-  backgroundColor,
-  borderColor,
-  accessibilityLabel,
-}: {
-  children: ReactNode;
-  onPress: () => void;
-  backgroundColor: string;
-  borderColor: string;
-  accessibilityLabel: string;
-}) {
-  return (
-    <TouchableOpacity
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel}
-      style={[styles.iconButton, { backgroundColor, borderColor }]}
-    >
-      {children}
-    </TouchableOpacity>
-  );
-}
-
-function ActionButtons({
-  labeled,
-  onEdit,
-  onDelete,
-}: {
-  labeled: boolean;
-  onEdit: () => void;
-  onDelete: () => void;
-}) {
-  const colors = useAppColors();
-
-  if (labeled) {
-    return (
-      <View style={styles.labeledActions}>
-        <TouchableOpacity
-          onPress={onEdit}
-          style={[
-            styles.labeledButton,
-            { backgroundColor: colors.bgInner, borderColor: colors.grid },
-          ]}
-        >
-          <EditIcon color={colors.text} />
-          <ThemedText style={[styles.labeledText, { color: colors.text }]}>
-            Edit
-          </ThemedText>
-        </TouchableOpacity>
-        <TouchableOpacity
-          onPress={onDelete}
-          style={[styles.labeledButton, { backgroundColor: colors.red }]}
-        >
-          <TrashIcon color={colors.onAccent} />
-          <ThemedText style={[styles.labeledText, { color: colors.text }]}>
-            Delete
-          </ThemedText>
-        </TouchableOpacity>
-      </View>
-    );
-  }
-
-  return (
-    <View style={styles.iconActions}>
-      <IconButton
-        onPress={onEdit}
-        backgroundColor={colors.bgInner}
-        borderColor={colors.grid}
-        accessibilityLabel="Edit transaction"
-      >
-        <EditIcon color={colors.text} />
-      </IconButton>
-      <IconButton
-        onPress={onDelete}
-        backgroundColor={colors.red}
-        borderColor={colors.red}
-        accessibilityLabel="Delete transaction"
-      >
-        <TrashIcon color={colors.onAccent} />
-      </IconButton>
-    </View>
-  );
+function subtitle(tx: TransactionRecord, walletName?: string): string {
+  return [tx.description.trim(), tx.paymentMethod, walletName]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 export default function TransactionScreen() {
   const colors = useAppColors();
-  const { width } = useWindowDimensions();
-  const [layoutWidth, setLayoutWidth] = useState(width);
-  const pageWidth = layoutWidth || width;
-  const isWide = pageWidth >= 900;
+  const formatAmount = useCurrency().format;
+  const { showToast } = useToast();
+  const { transactions, removeTransaction } = useTransactions();
+  const { wallets, removeTransfer } = useWallets();
   const [query, setQuery] = useState("");
-  const { listItems, removeTransaction } = useTransactions();
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
+  const [selected, setSelected] = useState<TransactionRecord | null>(null);
   const params = useLocalSearchParams<{ category?: string | string[] }>();
   const categoryFilter =
-    typeof params.category === "string"
-      ? params.category
-      : params.category?.[0];
+    typeof params.category === "string" ? params.category : params.category?.[0];
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return listItems.filter((tx) => {
+    return transactions.filter((tx) => {
       if (categoryFilter && tx.category !== categoryFilter) return false;
+      if (typeFilter !== "all" && (tx.type !== typeFilter || tx.transferId)) return false;
       if (!needle) return true;
-      return [tx.name, tx.description ?? "", tx.category, tx.date]
+      return [tx.title, tx.category, tx.description, tx.paymentMethod ?? "", String(tx.amount)]
         .join(" ")
         .toLowerCase()
         .includes(needle);
     });
-  }, [listItems, query, categoryFilter]);
+  }, [transactions, query, typeFilter, categoryFilter]);
 
-  const clearCategoryFilter = () => {
-    router.setParams({ category: undefined });
+  const groups = useMemo(() => {
+    const buckets: { date: string; label: string; items: TransactionRecord[] }[] = [];
+    for (const tx of filtered) {
+      const last = buckets[buckets.length - 1];
+      if (last && last.date === tx.date) {
+        last.items.push(tx);
+      } else {
+        buckets.push({ date: tx.date, label: dayHeading(tx.date), items: [tx] });
+      }
+    }
+    return buckets;
+  }, [filtered]);
+
+  const filtersActive =
+    typeFilter !== "all" || query.trim().length > 0 || Boolean(categoryFilter);
+
+  const resetFilters = () => {
+    setTypeFilter("all");
+    setQuery("");
+    if (categoryFilter) router.setParams({ category: undefined });
   };
 
-  const editItem = () => router.push("/add-transaction" as Href);
-  const deleteItem = (item: TransactionItem) => {
-    if (!item.id) return;
-    const confirmed =
-      typeof window === "undefined" || window.confirm(`Remove ${item.name}?`);
-    if (!confirmed) return;
-    removeTransaction(item.id);
+  const deleteItem = (tx: TransactionRecord) => {
+    if (tx.transferId) {
+      removeTransfer(tx.transferId);
+      showToast("Transfer deleted.", "success");
+    } else {
+      removeTransaction(tx.id);
+      showToast("Transaction deleted.", "success");
+    }
+    setSelected(null);
   };
+
+  const editItem = (tx: TransactionRecord) => {
+    setSelected(null);
+    if (tx.transferId) {
+      router.push(
+        (tx.walletId ? `/wallet/${tx.walletId}` : "/wallet") as Href,
+      );
+      return;
+    }
+    router.push(`/add-transaction?id=${encodeURIComponent(tx.id)}` as Href);
+  };
+
+  const emptyText =
+    transactions.length === 0
+      ? "No transactions yet."
+      : categoryFilter
+        ? `No ${categoryFilter} transactions yet.`
+        : "No transactions match your search.";
 
   return (
-    <View
-      style={[styles.page, { backgroundColor: colors.bgApp }]}
-      onLayout={(event) => setLayoutWidth(event.nativeEvent.layout.width)}
-    >
+    <View style={[styles.page, { backgroundColor: colors.bgApp }]}>
       <SafeAreaView edges={["left", "right"]} style={styles.safeArea}>
         <ScrollView
-          contentContainerStyle={[
-            styles.scrollContent,
-            isWide && styles.scrollContentWide,
-          ]}
-          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
         >
-          <View style={[styles.toolbar, isWide && styles.toolbarWide]}>
-            <View style={[styles.heading, !isWide && styles.headingCenter]}>
-              <ThemedText style={[styles.title, { color: colors.text }]}>
-                Transactions
-              </ThemedText>
-              <ThemedText style={[styles.subtitle, { color: colors.muted }]}>
-                {categoryFilter
-                  ? `Showing ${categoryFilter} transactions`
-                  : "Manage and track your financial history"}
-              </ThemedText>
-            </View>
-
-            <View style={[styles.controls, isWide && styles.controlsWide]}>
-              <View
-                style={[
-                  styles.searchWrap,
-                  {
-                    backgroundColor: colors.bgInner,
-                    borderColor: colors.grid,
-                  },
-                  isWide && styles.searchWrapWide,
-                ]}
-              >
-                <SearchIcon color={colors.muted} />
-                <TextInput
-                  value={query}
-                  onChangeText={setQuery}
-                  placeholder="Search transactions..."
-                  placeholderTextColor={colors.muted}
-                  style={[styles.searchInput, { color: colors.text }]}
-                />
-              </View>
-              <View style={styles.controlButtons}>
-                <IconButton
-                  onPress={() => undefined}
-                  backgroundColor={colors.bgCard}
-                  borderColor={colors.grid}
-                  accessibilityLabel="Filter transactions"
-                >
-                  <FilterIcon color={colors.text} />
-                </IconButton>
-                <IconButton
-                  onPress={() => undefined}
-                  backgroundColor={colors.bgCard}
-                  borderColor={colors.grid}
-                  accessibilityLabel="Export transactions"
-                >
-                  <DownloadIcon color={colors.text} />
-                </IconButton>
-                <TouchableOpacity
-                  style={[
-                    styles.addButton,
-                    { backgroundColor: colors.green },
-                    isWide && styles.addButtonWide,
-                  ]}
-                  onPress={() => router.push("/add-transaction" as Href)}
-                >
-                  <ThemedText
-                    style={[styles.addButtonText, { color: colors.onAccent }]}
-                  >
-                    + Add Transaction
-                  </ThemedText>
-                </TouchableOpacity>
-              </View>
-            </View>
+          <View style={styles.header}>
+            <ThemedText style={[styles.title, { color: colors.text }]}>
+              Activity
+            </ThemedText>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Reset filters"
+              onPress={resetFilters}
+              hitSlop={8}
+              style={{ opacity: filtersActive ? 1 : 0.45 }}
+            >
+              <SlidersIcon color={colors.text} />
+            </Pressable>
           </View>
 
-          {categoryFilter ? (
-            <TouchableOpacity
-              onPress={clearCategoryFilter}
-              style={[
-                styles.filterChip,
-                {
-                  backgroundColor: colors.bgInner,
-                  borderColor: colors.grid,
-                },
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel={`Clear ${categoryFilter} filter`}
-            >
-              <ThemedText style={{ color: colors.text, fontWeight: "600" }}>
-                {categoryFilter}
-              </ThemedText>
-              <ThemedText style={{ color: colors.muted }}>Clear</ThemedText>
-            </TouchableOpacity>
-          ) : null}
+          <View
+            style={[
+              styles.search,
+              { backgroundColor: colors.bgInner, borderColor: colors.grid },
+            ]}
+          >
+            <SearchIcon color={colors.muted} />
+            <TextInput
+              value={query}
+              onChangeText={setQuery}
+              placeholder="Search notes, categories, amounts"
+              placeholderTextColor={colors.muted}
+              accessibilityLabel="Search transactions"
+              style={[styles.searchInput, { color: colors.text }]}
+            />
+          </View>
 
-          {filtered.length === 0 ? (
-            <AppCard style={styles.emptyCard}>
-              <ThemedText style={[styles.emptyText, { color: colors.muted }]}>
-                {listItems.length === 0
-                  ? "No transactions yet."
-                  : categoryFilter
-                    ? `No ${categoryFilter} transactions yet.`
-                    : "No transactions match your search."}
-              </ThemedText>
-            </AppCard>
-          ) : isWide ? (
-            <AppCard style={styles.tableCard}>
-              <View
-                style={[styles.tableHead, { borderBottomColor: colors.grid }]}
-              >
-                <ThemedText
+          <View style={styles.filters}>
+            {FILTERS.map((item) => {
+              const selected = typeFilter === item.key && !categoryFilter;
+              return (
+                <Pressable
+                  key={item.key}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  onPress={() => {
+                    setTypeFilter(item.key);
+                    if (categoryFilter) router.setParams({ category: undefined });
+                  }}
                   style={[
-                    styles.tableHeadText,
-                    styles.colTitle,
-                    { color: colors.muted },
+                    styles.chip,
+                    {
+                      backgroundColor: selected ? colors.green : colors.bgInner,
+                    },
                   ]}
                 >
-                  TITLE
-                </ThemedText>
-                <ThemedText
-                  style={[
-                    styles.tableHeadText,
-                    styles.colDesc,
-                    { color: colors.muted },
-                  ]}
-                >
-                  DESCRIPTION
-                </ThemedText>
-                <ThemedText
-                  style={[
-                    styles.tableHeadText,
-                    styles.colCat,
-                    { color: colors.muted },
-                  ]}
-                >
-                  CATEGORY
-                </ThemedText>
-                <ThemedText
-                  style={[
-                    styles.tableHeadText,
-                    styles.colDate,
-                    { color: colors.muted },
-                  ]}
-                >
-                  DATE
-                </ThemedText>
-                <ThemedText
-                  style={[
-                    styles.tableHeadText,
-                    styles.colAmount,
-                    { color: colors.muted },
-                  ]}
-                >
-                  AMOUNT
-                </ThemedText>
-                <ThemedText
-                  style={[
-                    styles.tableHeadText,
-                    styles.colActions,
-                    { color: colors.muted },
-                  ]}
-                >
-                  ACTIONS
-                </ThemedText>
-              </View>
-              {filtered.map((tx) => {
-                const isIncome = tx.amount > 0;
-                return (
-                  <View
-                    key={tx.id}
-                    style={[
-                      styles.tableRow,
-                      { borderBottomColor: colors.grid },
-                      isIncome && { backgroundColor: colors.incomeTint },
-                    ]}
+                  <ThemedText
+                    style={{
+                      color: selected ? colors.onAccent : colors.text,
+                      fontWeight: "700",
+                    }}
                   >
-                    <View style={[styles.colTitle, styles.tableTitleCell]}>
+                    {item.label}
+                  </ThemedText>
+                </Pressable>
+              );
+            })}
+            {categoryFilter ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Clear ${categoryFilter} filter`}
+                onPress={() => router.setParams({ category: undefined })}
+                style={[styles.chip, { backgroundColor: colors.green }]}
+              >
+                <ThemedText style={{ color: colors.onAccent, fontWeight: "700" }}>
+                  {categoryFilter}
+                </ThemedText>
+              </Pressable>
+            ) : null}
+          </View>
+
+          {groups.length === 0 ? (
+            <ThemedText style={[styles.empty, { color: colors.muted }]}>
+              {emptyText}
+            </ThemedText>
+          ) : (
+            groups.map((group) => (
+              <View key={group.date} style={styles.group}>
+                <ThemedText style={[styles.day, { color: colors.muted }]}>
+                  {group.label}
+                </ThemedText>
+                {group.items.map((tx) => {
+                  const income = tx.type === "income";
+                  const walletName = wallets.find((wallet) => wallet.id === tx.walletId)?.name;
+                  const detail = subtitle(tx, walletName);
+                  return (
+                    <Pressable
+                      key={tx.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${tx.title}, ${signedAmount(tx.amount, income, formatAmount)}`}
+                      onPress={() => setSelected(tx)}
+                      style={[
+                        styles.row,
+                        {
+                          backgroundColor: colors.bgCard,
+                          borderColor: colors.grid,
+                        },
+                      ]}
+                    >
                       <CategoryIcon
                         category={tx.category}
-                        size={14}
-                        boxSize={28}
+                        shape="circle"
+                        size={18}
+                        boxSize={42}
                       />
-                      <ThemedText
-                        style={[styles.tableTitle, { color: colors.text }]}
-                        numberOfLines={1}
-                      >
-                        {tx.name}
-                      </ThemedText>
-                    </View>
-                    <ThemedText
-                      style={[
-                        styles.colDesc,
-                        styles.tableMuted,
-                        { color: colors.muted },
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {tx.description}
-                    </ThemedText>
-                    <View style={styles.colCat}>
-                      <CategoryBadge category={tx.category} />
-                    </View>
-                    <ThemedText
-                      style={[
-                        styles.colDate,
-                        styles.tableMuted,
-                        { color: colors.muted },
-                      ]}
-                    >
-                      {tx.date}
-                    </ThemedText>
-                    <ThemedText
-                      style={[
-                        styles.colAmount,
-                        styles.tableAmount,
-                        { color: isIncome ? colors.green : colors.red },
-                      ]}
-                    >
-                      {isIncome ? "+" : "-"}
-                      {formatINR(tx.amount)}
-                    </ThemedText>
-                    <View style={styles.colActions}>
-                      <ActionButtons
-                        labeled={false}
-                        onEdit={editItem}
-                        onDelete={() => deleteItem(tx)}
-                      />
-                    </View>
-                  </View>
-                );
-              })}
-            </AppCard>
-          ) : (
-            <View style={styles.cardList}>
-              {filtered.map((tx) => {
-                const isIncome = tx.amount > 0;
-                const accent = isIncome ? colors.green : colors.red;
-                return (
-                  <View
-                    key={tx.id}
-                    style={[
-                      styles.mobileCard,
-                      {
-                        backgroundColor: isIncome
-                          ? colors.incomeTint
-                          : colors.bgCard,
-                        borderColor: colors.grid,
-                        borderLeftColor: accent,
-                      },
-                    ]}
-                  >
-                    <View style={styles.mobileTop}>
-                      <View style={styles.mobileTitleRow}>
-                        <CategoryIcon
-                          category={tx.category}
-                          size={16}
-                          boxSize={36}
-                        />
-                        <View style={styles.mobileCopy}>
+                      <View style={styles.copy}>
+                        <ThemedText
+                          style={[styles.name, { color: colors.text }]}
+                          numberOfLines={1}
+                        >
+                          {tx.title}
+                        </ThemedText>
+                        {detail ? (
                           <ThemedText
-                            style={[styles.mobileName, { color: colors.text }]}
-                            numberOfLines={2}
+                            style={[styles.detail, { color: colors.muted }]}
+                            numberOfLines={1}
                           >
-                            {tx.name}
+                            {detail}
                           </ThemedText>
-                          <ThemedText
-                            style={[styles.mobileDate, { color: colors.muted }]}
-                          >
-                            {tx.date.toUpperCase()}
-                          </ThemedText>
-                        </View>
+                        ) : null}
                       </View>
                       <ThemedText
-                        style={[styles.mobileAmount, { color: accent }]}
+                        style={[
+                          styles.amount,
+                          { color: income ? colors.green : colors.red },
+                        ]}
                       >
-                        {isIncome ? "+" : "-"}
-                        {formatINR(tx.amount)}
+                        {signedAmount(tx.amount, income, formatAmount)}
                       </ThemedText>
-                    </View>
-                    {tx.description ? (
-                      <ThemedText
-                        style={[styles.mobileDesc, { color: colors.muted }]}
-                      >
-                        {tx.description}
-                      </ThemedText>
-                    ) : null}
-                    <View style={styles.mobileFooter}>
-                      <CategoryBadge category={tx.category} />
-                      <ActionButtons
-                        labeled
-                        onEdit={editItem}
-                        onDelete={() => deleteItem(tx)}
-                      />
-                    </View>
-                  </View>
-                );
-              })}
-            </View>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ))
           )}
         </ScrollView>
+        <TransactionSheet
+          transaction={selected}
+          onClose={() => setSelected(null)}
+          onEdit={() => {
+            if (selected) editItem(selected);
+          }}
+          onDelete={() => {
+            if (selected) deleteItem(selected);
+          }}
+        />
       </SafeAreaView>
+    </View>
+  );
+}
+
+function TransactionSheet({
+  transaction,
+  onClose,
+  onEdit,
+  onDelete,
+}: {
+  transaction: TransactionRecord | null;
+  onClose: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  const colors = useAppColors();
+  const { wallets } = useWallets();
+  const formatAmount = useCurrency().format;
+  const income = transaction?.type === "income";
+  const amountColor = income ? colors.green : colors.red;
+
+  return (
+    <Modal
+      visible={transaction != null}
+      transparent
+      animationType="slide"
+      onRequestClose={onClose}
+    >
+      <View style={styles.modalRoot}>
+        <Pressable
+          accessibilityLabel="Close transaction details"
+          style={[styles.backdrop, { backgroundColor: colors.overlay }]}
+          onPress={onClose}
+        />
+        {transaction ? (
+          <View style={[styles.sheet, { backgroundColor: colors.bgCard }]}>
+            <View style={[styles.handle, { backgroundColor: colors.grid }]} />
+            <View style={styles.sheetHeader}>
+              <ThemedText style={[styles.sheetTitle, { color: colors.text }]}>
+                Transaction
+              </ThemedText>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close"
+                onPress={onClose}
+                hitSlop={8}
+              >
+                <ThemedText style={{ color: colors.muted, fontSize: 22 }}>
+                  ×
+                </ThemedText>
+              </Pressable>
+            </View>
+
+            <View style={styles.identity}>
+              <CategoryIcon
+                category={transaction.category}
+                shape="circle"
+                size={22}
+                boxSize={52}
+              />
+              <View style={styles.identityCopy}>
+                <ThemedText style={{ color: colors.muted, fontSize: 13 }}>
+                  {transaction.transferId
+                    ? "Transfer"
+                    : income
+                      ? "Income"
+                      : "Expense"}
+                </ThemedText>
+                <ThemedText style={[styles.sheetName, { color: colors.text }]}>
+                  {transaction.title}
+                </ThemedText>
+              </View>
+            </View>
+
+            <ThemedText style={[styles.sheetAmount, { color: amountColor }]}>
+              {signedAmount(transaction.amount, Boolean(income), formatAmount)}
+            </ThemedText>
+
+            <Detail label="Date" value={formatLongDate(transaction.date)} />
+            <Detail
+              label="Wallet"
+              value={
+                wallets.find((wallet) => wallet.id === transaction.walletId)?.name ||
+                "—"
+              }
+            />
+            <Detail label="Payment" value={transaction.paymentMethod || "—"} />
+            <Detail
+              label="Note"
+              value={transaction.description.trim() || "—"}
+            />
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={onEdit}
+              style={[styles.editButton, { backgroundColor: colors.green }]}
+            >
+              <ThemedText style={[styles.editText, { color: colors.onAccent }]}>
+                {transaction.transferId ? "View wallet" : "Edit"}
+              </ThemedText>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              onPress={onDelete}
+              style={styles.deleteButton}
+            >
+              <ThemedText style={{ color: colors.red, fontWeight: "700" }}>
+                Delete
+              </ThemedText>
+            </Pressable>
+          </View>
+        ) : null}
+      </View>
+    </Modal>
+  );
+}
+
+function Detail({ label, value }: { label: string; value: string }) {
+  const colors = useAppColors();
+  return (
+    <View style={styles.field}>
+      <ThemedText style={{ color: colors.muted, fontSize: 13 }}>{label}</ThemedText>
+      <ThemedText style={{ color: colors.text, fontSize: 16, fontWeight: "600" }}>
+        {value}
+      </ThemedText>
     </View>
   );
 }
@@ -548,175 +450,90 @@ export default function TransactionScreen() {
 const styles = StyleSheet.create({
   page: { flex: 1 },
   safeArea: { flex: 1 },
-  scrollContent: {
+  content: {
     paddingHorizontal: AppSpacing.s4,
     paddingTop: AppSpacing.s3,
     paddingBottom: BottomTabInset + AppSpacing.s3,
     gap: 16,
-  },
-  scrollContentWide: {
-    maxWidth: 1120,
+    maxWidth: 720,
     width: "100%",
     alignSelf: "center",
-    paddingHorizontal: 24,
   },
-  toolbar: { gap: 14 },
-  toolbarWide: {
+  header: {
     flexDirection: "row",
-    alignItems: "flex-end",
+    alignItems: "center",
     justifyContent: "space-between",
-    gap: 16,
   },
-  heading: { gap: 2, flexShrink: 1 },
-  headingCenter: { alignItems: "center" },
-  title: { fontSize: 24, fontWeight: "700" },
-  subtitle: { fontSize: 13 },
-  controls: { gap: 10 },
-  controlsWide: {
-    flexDirection: "row",
-    alignItems: "center",
-    flex: 1,
-    justifyContent: "flex-end",
-    gap: 10,
-  },
-  filterChip: {
-    alignSelf: "flex-start",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  searchWrap: {
+  title: { fontSize: 28, fontWeight: "800" },
+  search: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
     borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    minHeight: 44,
-  },
-  searchWrapWide: { width: 240, flexGrow: 0 },
-  searchInput: {
-    flex: 1,
-    fontSize: 14,
-    paddingVertical: 8,
-  },
-  controlButtons: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  iconButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  addButton: {
-    minHeight: 44,
-    borderRadius: 12,
+    borderRadius: 14,
     paddingHorizontal: 14,
-    alignItems: "center",
-    justifyContent: "center",
-    flex: 1,
+    minHeight: 46,
   },
-  addButtonWide: { flex: 0 },
-  addButtonText: { fontSize: 14, fontWeight: "700" },
-  emptyCard: { padding: 24, alignItems: "center" },
-  emptyText: { fontSize: 14 },
-  tableCard: { padding: 0, overflow: "hidden", borderRadius: 16 },
-  tableHead: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    borderBottomWidth: 1,
-  },
-  tableHeadText: {
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 0.4,
-  },
-  tableRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 14,
-    paddingHorizontal: 14,
-    borderBottomWidth: 1,
-  },
-  tableTitleCell: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-  tableTitle: { fontSize: 13, fontWeight: "700", flex: 1, minWidth: 0 },
-  tableMuted: { fontSize: 12 },
-  tableAmount: { fontSize: 13, fontWeight: "700", textAlign: "right" },
-  colTitle: { flex: 1.4, minWidth: 0, paddingRight: 8 },
-  colDesc: { flex: 1.5, minWidth: 0, paddingRight: 8 },
-  colCat: { flex: 0.9, minWidth: 0, paddingRight: 8 },
-  colDate: { flex: 0.8, minWidth: 0, paddingRight: 8 },
-  colAmount: { flex: 0.7, minWidth: 0, paddingRight: 8 },
-  colActions: { width: 88, alignItems: "flex-end" },
-  badge: {
-    alignSelf: "flex-start",
-    borderWidth: 1,
+  searchInput: { flex: 1, fontSize: 15, paddingVertical: 8 },
+  filters: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  chip: {
+    minHeight: 36,
     borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingHorizontal: 16,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  badgeText: { fontSize: 10, fontWeight: "700", letterSpacing: 0.4 },
-  iconActions: { flexDirection: "row", gap: 6 },
-  labeledActions: { flexDirection: "row", gap: 8 },
-  labeledButton: {
+  group: { gap: 8 },
+  day: { fontSize: 13, fontWeight: "600", marginTop: 4 },
+  row: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    borderRadius: 8,
+    gap: 12,
     borderWidth: 1,
-    borderColor: "transparent",
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  labeledText: { fontSize: 13, fontWeight: "700" },
-  cardList: { gap: 12 },
-  mobileCard: {
     borderRadius: 16,
-    borderWidth: 1,
-    borderLeftWidth: 4,
-    paddingVertical: 14,
-    paddingHorizontal: 14,
-    gap: 12,
-    overflow: "hidden",
+    paddingHorizontal: 12,
+    paddingVertical: 12,
   },
-  mobileTop: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "flex-start",
-    gap: 12,
+  copy: { flex: 1, minWidth: 0, gap: 2 },
+  name: { fontSize: 16, fontWeight: "700" },
+  detail: { fontSize: 13 },
+  amount: { fontSize: 15, fontWeight: "700" },
+  empty: { textAlign: "center", paddingVertical: 28, fontSize: 14 },
+  modalRoot: { flex: 1, justifyContent: "flex-end" },
+  backdrop: { ...StyleSheet.absoluteFill },
+  sheet: {
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: 28,
+    gap: 14,
   },
-  mobileTitleRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 10,
-    flex: 1,
-    minWidth: 0,
+  handle: {
+    alignSelf: "center",
+    width: 42,
+    height: 4,
+    borderRadius: 999,
+    marginBottom: 6,
   },
-  mobileCopy: { flex: 1, minWidth: 0, gap: 3 },
-  mobileName: { fontSize: 16, fontWeight: "700" },
-  mobileDate: { fontSize: 11, fontWeight: "600", letterSpacing: 0.5 },
-  mobileAmount: { fontSize: 16, fontWeight: "700", marginTop: 2 },
-  mobileDesc: { fontSize: 14, lineHeight: 20 },
-  mobileFooter: {
+  sheetHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: 8,
-    flexWrap: "wrap",
   },
+  sheetTitle: { fontSize: 20, fontWeight: "800" },
+  identity: { flexDirection: "row", alignItems: "center", gap: 12 },
+  identityCopy: { flex: 1, minWidth: 0, gap: 2 },
+  sheetName: { fontSize: 18, fontWeight: "800" },
+  sheetAmount: { fontSize: 34, lineHeight: 40, fontWeight: "800" },
+  field: { gap: 2 },
+  editButton: {
+    minHeight: 52,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 6,
+  },
+  editText: { fontSize: 16, fontWeight: "700" },
+  deleteButton: { alignItems: "center", paddingVertical: 6 },
 });

@@ -29,6 +29,16 @@ export function parseISODate(value: string): Date {
   return new Date(year, (month || 1) - 1, day || 1);
 }
 
+export function formatLongDate(isoDate: string): string {
+  const date = parseISODate(isoDate);
+  if (Number.isNaN(date.getTime())) return isoDate;
+  return date.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+}
+
 export function formatDisplayDate(isoDate: string): string {
   const date = parseISODate(isoDate);
   if (Number.isNaN(date.getTime())) return isoDate;

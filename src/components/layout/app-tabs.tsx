@@ -24,6 +24,7 @@ export default function AppTabs() {
         <Tabs.Screen name="budget" />
         <Tabs.Screen name="report" />
         <Tabs.Screen name="setting" />
+        <Tabs.Screen name="wallet" />
         <Tabs.Screen name="index" options={{ href: null }} />
       </Tabs>
     </View>

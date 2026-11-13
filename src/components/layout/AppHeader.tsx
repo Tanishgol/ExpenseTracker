@@ -12,9 +12,11 @@ import { router, type Href } from "expo-router";
 import Svg, { Circle, Path } from "react-native-svg";
 import { ThemedText } from "@/components/common/themed-text";
 import { useAppColors, useThemePreference } from "@/hooks/theme-preference";
+import { useCurrency } from "@/hooks/use-currency";
 import { useProfile } from "@/store/profile";
 
 const MENU_ITEMS = [
+  { label: "Wallets", href: "/wallet" },
   { label: "Profile", href: "/setting/profile" },
   { label: "Categories", href: "/setting/category-information" },
   { label: "Settings", href: "/setting" },
@@ -49,6 +51,7 @@ function MoonIcon({ color }: { color: string }) {
 
 export function AppHeader() {
   const colors = useAppColors();
+  const { symbol } = useCurrency();
   const { initials } = useProfile();
   const { preference, setScheme } = useThemePreference();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -70,7 +73,7 @@ export function AppHeader() {
         <View style={styles.brand}>
           <View style={[styles.logo, { backgroundColor: colors.green }]}>
             <ThemedText style={[styles.logoMark, { color: colors.onAccent }]}>
-              ₹
+              {symbol}
             </ThemedText>
           </View>
           <ThemedText
