@@ -44,13 +44,6 @@ export function formatCurrency(
   return `${sign}${currency.code} ${currency.symbol}${groupedNumber(amount, currency)}`;
 }
 
-export function formatCurrencyMagnitude(
-  amount: number,
-  currency: CurrencySpec = DEFAULT_CURRENCY,
-): string {
-  return formatCurrency(Math.abs(amount), currency);
-}
-
 export function formatCompactCurrency(
   amount: number,
   currency: CurrencySpec = DEFAULT_CURRENCY,

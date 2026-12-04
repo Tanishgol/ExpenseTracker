@@ -1,7 +1,7 @@
 import { ThemedText } from "@/components/common/themed-text";
 import { useCurrency } from "@/hooks/use-currency";
 import { useAppColors } from "@/hooks/theme-preference";
-import { useProfile } from "@/store/profile";
+import { useDisplayAmount } from "@/store/profile";
 import { useTransactions } from "@/store/transactions";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -75,9 +75,9 @@ function chartMax(peak: number) {
 export function MonthlyBalanceChart({ title, height = 300 }: Props) {
   const colors = useAppColors();
   const { format: formatINR, formatCompact } = useCurrency();
+  const displayAmount = useDisplayAmount();
   const { transactions } = useTransactions();
-  const { hideBalances } = useProfile();
-  const money = (value: number) => (hideBalances ? "••••••" : formatINR(value));
+  const money = (value: number) => displayAmount(value, formatINR);
 
   const [selected, setSelected] = useState(getCurrentMonth);
   const [showIncome, setShowIncome] = useState(true);

@@ -5,7 +5,6 @@ export default function SettingLayout() {
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="index" />
       <Stack.Screen name="profile" />
-      <Stack.Screen name="setting" />
       <Stack.Screen name="category-information" />
     </Stack>
   );

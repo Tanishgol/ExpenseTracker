@@ -54,28 +54,6 @@ export const AppPalettes = {
 export type AppPalette = (typeof AppPalettes)[keyof typeof AppPalettes];
 
 /**
- * Light and dark theme colors
- */
-export const Colors = {
-  light: {
-    text: AppPalettes.light.text,
-    background: AppPalettes.light.bgApp,
-    backgroundElement: AppPalettes.light.bgCard,
-    backgroundSelected: AppPalettes.light.bgCardHover,
-    textSecondary: AppPalettes.light.muted,
-  },
-  dark: {
-    text: AppPalettes.dark.text,
-    background: AppPalettes.dark.bgApp,
-    backgroundElement: AppPalettes.dark.bgCard,
-    backgroundSelected: AppPalettes.dark.bgCardHover,
-    textSecondary: AppPalettes.dark.muted,
-  },
-} as const;
-
-export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
-
-/**
  * Border radius values
  */
 export const AppRadius = {
@@ -95,19 +73,6 @@ export const AppSpacing = {
 } as const;
 
 /**
- * General layout spacing
- */
-export const Spacing = {
-  half: 2,
-  one: 4,
-  two: 8,
-  three: 16,
-  four: 24,
-  five: 32,
-  six: 64,
-} as const;
-
-/**
  * Font sizes
  */
 export const AppFont = {
@@ -119,30 +84,6 @@ export const AppFont = {
 } as const;
 
 /**
- * Platform-specific fonts
- */
-export const Fonts = Platform.select({
-  ios: {
-    sans: "system-ui",
-    serif: "ui-serif",
-    rounded: "ui-rounded",
-    mono: "ui-monospace",
-  },
-  default: {
-    sans: "normal",
-    serif: "serif",
-    rounded: "normal",
-    mono: "monospace",
-  },
-  web: {
-    sans: "var(--font-display)",
-    serif: "var(--font-serif)",
-    rounded: "var(--font-rounded)",
-    mono: "var(--font-mono)",
-  },
-});
-
-/**
  * Platform-specific bottom tab inset
  */
 export const BottomTabInset =
@@ -151,11 +92,6 @@ export const BottomTabInset =
     android: 88,
     web: 80,
   }) ?? 0;
-
-/**
- * Maximum content width
- */
-export const MaxContentWidth = 800;
 
 /**
  * Budget progress color:

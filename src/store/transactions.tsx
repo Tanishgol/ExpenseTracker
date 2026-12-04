@@ -42,7 +42,6 @@ type TransactionsValue = {
     savingsRate: number;
   };
   recent: TransactionItem[];
-  listItems: TransactionItem[];
 };
 
 const STORAGE_KEY = STORAGE_KEYS.transactions;
@@ -179,7 +178,6 @@ export function TransactionsProvider({ children }: { children: ReactNode }) {
         savingsRate,
       },
       recent: sorted.slice(0, 5).map(toListItem),
-      listItems: sorted.map(toListItem),
     };
   }, [ready, transactions]);
 

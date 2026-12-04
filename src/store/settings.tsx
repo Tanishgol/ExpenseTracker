@@ -13,19 +13,15 @@ import { isCurrencyCode, type CurrencyCode } from "@/utils/currency";
 
 export type ThemePreference = "light" | "dark";
 
-export type AppLanguage = "en-AU";
-
 export type AppSettings = {
   themePreference: ThemePreference;
   currency: CurrencyCode;
-  language: AppLanguage;
   accountCleared: boolean;
 };
 
 type SettingsValue = AppSettings & {
   ready: boolean;
   updateSettings: (patch: Partial<AppSettings>) => void;
-  setThemePreference: (themePreference: ThemePreference) => void;
 };
 
 const STORAGE_KEY = STORAGE_KEYS.settings;
@@ -33,7 +29,6 @@ const STORAGE_KEY = STORAGE_KEYS.settings;
 const DEFAULTS: AppSettings = {
   themePreference: "light",
   currency: "AUD",
-  language: "en-AU",
   accountCleared: false,
 };
 
@@ -57,11 +52,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       if (cancelled) return;
       if (stored) {
         setSettings({
-          ...DEFAULTS,
-          ...stored,
           themePreference: savedTheme(stored.themePreference),
           currency: savedCurrency(stored.currency),
-          language: "en-AU",
           accountCleared: stored.accountCleared === true,
         });
       }
@@ -83,8 +75,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       ready,
       updateSettings: (patch) =>
         setSettings((current) => ({ ...current, ...patch })),
-      setThemePreference: (themePreference) =>
-        setSettings((current) => ({ ...current, themePreference })),
     }),
     [ready, settings],
   );

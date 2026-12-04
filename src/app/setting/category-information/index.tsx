@@ -14,7 +14,7 @@ import {
 } from "@/constants/theme";
 import { useCurrency } from "@/hooks/use-currency";
 import { useAppColors } from "@/hooks/theme-preference";
-import { useProfile } from "@/store/profile";
+import { useDisplayAmount } from "@/store/profile";
 import { useTransactions } from "@/store/transactions";
 import { currentMonthKey } from "@/utils/dates";
 import { router, type Href } from "expo-router";
@@ -49,13 +49,13 @@ function hitsFor(typical: readonly string[], q: string) {
 export default function CategoryInformationScreen() {
   const colors = useAppColors();
   const formatINR = useCurrency().format;
+  const displayAmount = useDisplayAmount();
   const { transactions } = useTransactions();
-  const { hideBalances } = useProfile();
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<Sort>("guide");
   const [openName, setOpenName] = useState<string | null>(null);
 
-  const money = (value: number) => (hideBalances ? "••••••" : formatINR(value));
+  const money = (value: number) => displayAmount(value, formatINR);
 
   // Transaction counts are all-time; amounts are for the current month.
   const monthKey = currentMonthKey();

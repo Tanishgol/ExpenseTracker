@@ -15,7 +15,7 @@ import {
   toISODate,
   todayISO,
 } from "@/utils/dates";
-import Svg, { Path, Rect } from "react-native-svg";
+import { SymbolView } from "expo-symbols";
 import { useAppColors } from "@/hooks/theme-preference";
 
 const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
@@ -76,23 +76,15 @@ export function DatePickerField({
                 {formatLongDate(value)}
               </ThemedText>
             </View>
-            <Svg width={22} height={22} viewBox="0 0 24 24" fill="none">
-              <Rect
-                x={4}
-                y={5}
-                width={16}
-                height={15}
-                rx={2}
-                stroke={colors.muted}
-                strokeWidth={1.8}
-              />
-              <Path
-                d="M8 3.5V7M16 3.5V7M4 10h16"
-                stroke={colors.muted}
-                strokeWidth={1.8}
-                strokeLinecap="round"
-              />
-            </Svg>
+            <SymbolView
+              name={{
+                ios: "calendar",
+                android: "calendar_today",
+                web: "calendar_today",
+              }}
+              tintColor={colors.muted}
+              size={22}
+            />
           </>
         ) : (
           <ThemedText style={{ color: colors.text }}>

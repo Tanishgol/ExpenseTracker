@@ -2,20 +2,12 @@ import { createContext, useContext, useEffect, useMemo } from "react";
 import { Appearance } from "react-native";
 
 import { AppPalettes, type AppPalette } from "@/constants/theme";
-import {
-  useSettings,
-  type ThemePreference,
-} from "@/store/settings";
-
-type ColorScheme = ThemePreference;
+import { useSettings, type ThemePreference } from "@/store/settings";
 
 type ThemePreferenceValue = {
-  scheme: ColorScheme;
-  preference: ThemePreference;
+  scheme: ThemePreference;
   colors: AppPalette;
-  setScheme: (scheme: ColorScheme) => void;
-  setPreference: (preference: ThemePreference) => void;
-  toggleScheme: () => void;
+  setScheme: (scheme: ThemePreference) => void;
 };
 
 const ThemePreferenceContext = createContext<ThemePreferenceValue | null>(null);
@@ -25,8 +17,8 @@ export function ThemePreferenceProvider({
 }: {
   children: React.ReactNode;
 }) {
-  const { themePreference, setThemePreference, ready } = useSettings();
-  const scheme: ColorScheme = themePreference === "dark" ? "dark" : "light";
+  const { themePreference, updateSettings, ready } = useSettings();
+  const scheme: ThemePreference = themePreference === "dark" ? "dark" : "light";
 
   useEffect(() => {
     if (!ready) return;
@@ -39,14 +31,10 @@ export function ThemePreferenceProvider({
   const value = useMemo<ThemePreferenceValue>(
     () => ({
       scheme,
-      preference: scheme,
       colors: AppPalettes[scheme],
-      setScheme: (next) => setThemePreference(next),
-      setPreference: setThemePreference,
-      toggleScheme: () =>
-        setThemePreference(scheme === "dark" ? "light" : "dark"),
+      setScheme: (next) => updateSettings({ themePreference: next }),
     }),
-    [scheme, setThemePreference],
+    [scheme, updateSettings],
   );
 
   return (
@@ -62,11 +50,6 @@ export function useThemePreference() {
     throw new Error("useThemePreference must be used within ThemePreferenceProvider");
   }
   return value;
-}
-
-export function usePreferredColorScheme(): ColorScheme {
-  const value = useContext(ThemePreferenceContext);
-  return value?.scheme ?? "light";
 }
 
 export function useAppColors(): AppPalette {

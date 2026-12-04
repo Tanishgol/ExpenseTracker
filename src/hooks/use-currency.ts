@@ -4,7 +4,6 @@ import {
   currencyByCode,
   formatCompactCurrency,
   formatCurrency,
-  formatCurrencyMagnitude,
   type CurrencySpec,
 } from "@/utils/currency";
 
@@ -15,8 +14,7 @@ export function useCurrency() {
   return useMemo(
     () => ({
       ...spec,
-      format: (amount: number) => formatCurrencyMagnitude(amount, spec),
-      formatSigned: (amount: number) => formatCurrency(amount, spec),
+      format: (amount: number) => formatCurrency(Math.abs(amount), spec),
       formatCompact: (amount: number) => formatCompactCurrency(amount, spec),
     }),
     [spec],

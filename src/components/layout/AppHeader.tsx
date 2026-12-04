@@ -9,7 +9,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, type Href } from "expo-router";
-import Svg, { Circle, Path } from "react-native-svg";
+import { SymbolView } from "expo-symbols";
 import { ThemedText } from "@/components/common/themed-text";
 import { useAppColors, useThemePreference } from "@/hooks/theme-preference";
 import { useCurrency } from "@/hooks/use-currency";
@@ -22,38 +22,11 @@ const MENU_ITEMS = [
   { label: "Settings", href: "/setting" },
 ] as const;
 
-function SunIcon({ color }: { color: string }) {
-  return (
-    <Svg width={18} height={18} viewBox="0 0 24 24" fill="none">
-      <Circle cx="12" cy="12" r="4" stroke={color} strokeWidth={1.8} />
-      <Path
-        d="M12 3v2.2M12 18.8V21M4.2 12H2M22 12h-2.2M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6"
-        stroke={color}
-        strokeWidth={1.8}
-        strokeLinecap="round"
-      />
-    </Svg>
-  );
-}
-
-function MoonIcon({ color }: { color: string }) {
-  return (
-    <Svg width={18} height={18} viewBox="0 0 24 24" fill="none">
-      <Path
-        d="M20 14.5A8.5 8.5 0 1 1 9.5 4 7 7 0 0 0 20 14.5z"
-        stroke={color}
-        strokeWidth={1.8}
-        strokeLinejoin="round"
-      />
-    </Svg>
-  );
-}
-
 export function AppHeader() {
   const colors = useAppColors();
   const { symbol } = useCurrency();
   const { initials } = useProfile();
-  const { preference, setScheme } = useThemePreference();
+  const { scheme, setScheme } = useThemePreference();
   const [menuOpen, setMenuOpen] = useState(false);
   const { width } = useWindowDimensions();
   const compact = width < 380;
@@ -94,27 +67,31 @@ export function AppHeader() {
             <TouchableOpacity
               style={[
                 styles.toggleButton,
-                preference === "light" && { backgroundColor: colors.bgCard },
+                scheme === "light" && { backgroundColor: colors.bgCard },
               ]}
               onPress={() => setScheme("light")}
               accessibilityRole="button"
               accessibilityLabel="Switch to light mode"
             >
-              <SunIcon
-                color={preference === "light" ? colors.amber : colors.muted}
+              <SymbolView
+                name={{ ios: "sun.max", android: "wb_sunny", web: "wb_sunny" }}
+                tintColor={scheme === "light" ? colors.amber : colors.muted}
+                size={18}
               />
             </TouchableOpacity>
             <TouchableOpacity
               style={[
                 styles.toggleButton,
-                preference === "dark" && { backgroundColor: colors.bgCard },
+                scheme === "dark" && { backgroundColor: colors.bgCard },
               ]}
               onPress={() => setScheme("dark")}
               accessibilityRole="button"
               accessibilityLabel="Switch to dark mode"
             >
-              <MoonIcon
-                color={preference === "dark" ? colors.blue : colors.muted}
+              <SymbolView
+                name={{ ios: "moon.fill", android: "dark_mode", web: "dark_mode" }}
+                tintColor={scheme === "dark" ? colors.blue : colors.muted}
+                size={18}
               />
             </TouchableOpacity>
           </View>

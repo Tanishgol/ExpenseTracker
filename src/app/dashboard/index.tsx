@@ -10,7 +10,7 @@ import { useCurrency } from "@/hooks/use-currency";
 import { useAppColors } from "@/hooks/theme-preference";
 import { currentMonthKey, shiftMonthKey } from "@/utils/dates";
 import { useMonthlyBudget } from "@/store/budget";
-import { useProfile } from "@/store/profile";
+import { useDisplayAmount, useProfile } from "@/store/profile";
 import { useTransactions } from "@/store/transactions";
 import { useWallets } from "@/store/wallets";
 import { summarizeWallets } from "@/utils/wallets";
@@ -128,8 +128,9 @@ export default function HomeScreen() {
     .sort((a, b) => b.percent - a.percent || b.spent - a.spent)
     .slice(0, 3);
   const { name, displayName, hideBalances } = useProfile();
+  const displayAmount = useDisplayAmount();
   const greetingName = displayName.trim() || name.trim().split(/\s+/)[0] || name;
-  const money = (value: number) => (hideBalances ? "••••••" : formatINR(value));
+  const money = (value: number) => displayAmount(value, formatINR);
   const walletSummary = summarizeWallets(wallets, transactions, transfers);
   const monthBalance = budgetMonth.income - budgetMonth.spent;
   const lastBalance = lastMonth.income - lastMonth.spent;

@@ -20,10 +20,7 @@ import {
   isUntouchedLegacyBudget,
   withoutLegacyBudgetItems,
 } from "@/services/storage/legacy-sample";
-import {
-  useTransactions,
-  type TransactionRecord,
-} from "@/store/transactions";
+import { useTransactions } from "@/store/transactions";
 import { useWallets } from "@/store/wallets";
 import { defaultWalletId } from "@/utils/wallets";
 
@@ -425,13 +422,6 @@ export function useMonthlyBudget(monthKey = currentMonthKey()) {
       inheritedFrom: inherited ? sourceKey : null,
     };
   }, [budget, monthKey, transactions]);
-}
-
-export function monthTransactions(
-  transactions: TransactionRecord[],
-  monthKey: string,
-) {
-  return transactions.filter((tx) => monthKeyFromISO(tx.date) === monthKey);
 }
 
 export function autocutEstimates(autocuts: AutoCut[]) {

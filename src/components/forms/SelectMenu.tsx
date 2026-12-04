@@ -7,7 +7,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import Svg, { Path } from "react-native-svg";
+import { SymbolView } from "expo-symbols";
 import { ThemedText } from "@/components/common/themed-text";
 import { useAppColors } from "@/hooks/theme-preference";
 
@@ -47,15 +47,15 @@ export function SelectMenu({
         >
           {value || placeholder}
         </ThemedText>
-        <Svg width={16} height={16} viewBox="0 0 24 24" fill="none">
-          <Path
-            d="M6 9l6 6 6-6"
-            stroke={colors.muted}
-            strokeWidth={1.8}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </Svg>
+        <SymbolView
+          name={{
+            ios: "chevron.down",
+            android: "expand_more",
+            web: "expand_more",
+          }}
+          tintColor={colors.muted}
+          size={16}
+        />
       </TouchableOpacity>
 
       <Modal

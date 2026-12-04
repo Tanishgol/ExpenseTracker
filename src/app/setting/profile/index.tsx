@@ -17,7 +17,7 @@ import { FormSheet } from "@/components/forms/FormSheet";
 import { AppSpacing, BottomTabInset } from "@/constants/theme";
 import { useCurrency } from "@/hooks/use-currency";
 import { useAppColors, useThemePreference } from "@/hooks/theme-preference";
-import { useProfile } from "@/store/profile";
+import { useDisplayAmount, useProfile } from "@/store/profile";
 import { useTransactions } from "@/store/transactions";
 import {
   EMAIL_MAX,
@@ -32,7 +32,8 @@ export default function ProfileScreen() {
   const formatINR = useCurrency().format;
   const { scheme, setScheme } = useThemePreference();
   const profile = useProfile();
-  const { totals, listItems } = useTransactions();
+  const { totals, transactions } = useTransactions();
+  const displayAmount = useDisplayAmount();
   const [editorOpen, setEditorOpen] = useState(false);
   const [draft, setDraft] = useState({
     name: profile.name,
@@ -89,8 +90,7 @@ export default function ProfileScreen() {
     setSaved(true);
   };
 
-  const money = (value: number) =>
-    profile.hideBalances ? "••••••" : formatINR(value);
+  const money = (value: number) => displayAmount(value, formatINR);
 
   return (
     <View style={[styles.page, { backgroundColor: colors.bgApp }]}>
@@ -161,7 +161,7 @@ export default function ProfileScreen() {
               <View style={[styles.statRule, { backgroundColor: colors.grid }]} />
               <View style={styles.stat}>
                 <ThemedText style={[styles.statValue, { color: colors.text }]}>
-                  {listItems.length}
+                  {transactions.length}
                 </ThemedText>
                 <ThemedText style={{ color: colors.muted, fontSize: 12 }}>
                   Transactions

@@ -11,7 +11,7 @@ import {
 import { useCurrency } from "@/hooks/use-currency";
 import { useAppColors } from "@/hooks/theme-preference";
 import { useMonthlyBudget } from "@/store/budget";
-import { useProfile } from "@/store/profile";
+import { useDisplayAmount } from "@/store/profile";
 import { useTransactions } from "@/store/transactions";
 import {
   currentMonthKey,
@@ -90,14 +90,14 @@ function dayCount(
 export default function ReportScreen() {
   const colors = useAppColors();
   const formatINR = useCurrency().format;
+  const displayAmount = useDisplayAmount();
   const { transactions } = useTransactions();
-  const { hideBalances } = useProfile();
   const thisMonth = useMonthlyBudget();
   const [period, setPeriod] = useState<ReportPeriodId>("this_month");
   const [tab, setTab] = useState<Tab>("spending");
   const [trendIndex, setTrendIndex] = useState(TREND_MONTHS - 1);
 
-  const money = (value: number) => (hideBalances ? "••••••" : formatINR(value));
+  const money = (value: number) => displayAmount(value, formatINR);
 
   const range = periodRange(period);
   const prior = range ? previousRange(range) : null;

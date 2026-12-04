@@ -10,7 +10,7 @@ import {
 import { useAppColors } from "@/hooks/theme-preference";
 import { useBudget } from "@/store/budget";
 import { useProfile } from "@/store/profile";
-import { useSettings, type AppLanguage } from "@/store/settings";
+import { useSettings } from "@/store/settings";
 import { CURRENCIES, type CurrencyCode } from "@/utils/currency";
 import { EMAIL_MAX, isValidEmail, NAME_MAX } from "@/utils/validation";
 import { useTransactions, type TransactionRecord } from "@/store/transactions";
@@ -31,11 +31,7 @@ import Svg, { Path } from "react-native-svg";
 const ACCOUNT_NAME = "Tanish Shailendrabhai Gol";
 const ACCOUNT_EMAIL = "goltanish2@gmail.com";
 
-const LANGUAGES: { id: AppLanguage; label: string }[] = [
-  { id: "en-AU", label: "English (AU)" },
-];
-
-type Editor = "name" | "email" | "currency" | "language" | null;
+type Editor = "name" | "email" | "currency" | null;
 
 function csvCell(value: string | number) {
   let text = String(value);
@@ -104,7 +100,6 @@ export default function SettingScreen() {
     profile.email || (settings.accountCleared ? "" : ACCOUNT_EMAIL),
   );
   const [currency, setCurrency] = useState<CurrencyCode>(settings.currency);
-  const [language, setLanguage] = useState<AppLanguage>(settings.language);
   const [applied, setApplied] = useState(false);
   const [nameError, setNameError] = useState("");
   const [emailError, setEmailError] = useState("");
@@ -115,7 +110,6 @@ export default function SettingScreen() {
     setName(profile.name.trim() || fallbackName);
     setEmail(profile.email.trim() || fallbackEmail);
     setCurrency(settings.currency);
-    setLanguage(settings.language);
     setApplied(true);
   }
 
@@ -128,9 +122,6 @@ export default function SettingScreen() {
   const currencyLabel =
     CURRENCIES.find((item) => item.code === settings.currency)?.label ??
     "AUD ($)";
-  const languageLabel =
-    LANGUAGES.find((item) => item.id === language)?.label ?? "English (AU)";
-
   const shareText = async (title: string, message: string) => {
     try {
       const result = await Share.share({ title, message });
@@ -192,7 +183,7 @@ export default function SettingScreen() {
       displayName,
       email: email.trim(),
     });
-    settings.updateSettings({ currency, language, accountCleared: false });
+    settings.updateSettings({ currency, accountCleared: false });
     notify("Changes saved.");
   };
 
@@ -258,13 +249,6 @@ export default function SettingScreen() {
               label="PRIMARY CURRENCY"
               value={currencyLabel}
               onPress={() => setEditor("currency")}
-            />
-            <AccountRow
-              icon="language"
-              tone={colors.purple}
-              label="APP LANGUAGE"
-              value={languageLabel}
-              onPress={() => setEditor("language")}
             />
             <Pressable
               accessibilityRole="button"
@@ -419,23 +403,6 @@ export default function SettingScreen() {
         ))}
       </FormSheet>
 
-      <FormSheet
-        visible={editor === "language"}
-        title="App language"
-        onClose={() => setEditor(null)}
-      >
-        {LANGUAGES.map((item) => (
-          <Choice
-            key={item.id}
-            label={item.label}
-            selected={language === item.id}
-            onPress={() => {
-              setLanguage(item.id);
-              setEditor(null);
-            }}
-          />
-        ))}
-      </FormSheet>
     </View>
   );
 }
@@ -459,7 +426,7 @@ function AccountRow({
   value,
   onPress,
 }: {
-  icon: "user" | "mail" | "currency" | "language";
+  icon: "user" | "mail" | "currency";
   tone: string;
   label: string;
   value: string;
@@ -574,7 +541,7 @@ function RowIcon({
   name,
   color,
 }: {
-  name: "user" | "mail" | "currency" | "language";
+  name: "user" | "mail" | "currency";
   color: string;
 }) {
   const stroke = {
@@ -600,12 +567,6 @@ function RowIcon({
       ) : null}
       {name === "currency" ? (
         <Path d="M12 3v18M16 7.5A3.5 3.5 0 0 0 12.5 6h-1A3.5 3.5 0 0 0 8 9.5 3.5 3.5 0 0 0 11.5 13h1A3.5 3.5 0 0 1 16 16.5 3.5 3.5 0 0 1 12.5 20h-1A3.5 3.5 0 0 1 8 16.5" {...stroke} />
-      ) : null}
-      {name === "language" ? (
-        <>
-          <Path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z" {...stroke} />
-          <Path d="M3 12h18M12 3c2.5 2.8 3.8 5.8 3.8 9S14.5 18.2 12 21c-2.5-2.8-3.8-5.8-3.8-9S9.5 5.8 12 3z" {...stroke} />
-        </>
       ) : null}
     </Svg>
   );
