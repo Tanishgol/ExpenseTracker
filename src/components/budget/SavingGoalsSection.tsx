@@ -14,6 +14,7 @@ import { useCurrency } from "@/hooks/use-currency";
 import { useAppColors } from "@/hooks/theme-preference";
 import { formatDisplayDate, todayISO } from "@/utils/dates";
 import { parseAmount, sanitizeAmount } from "@/utils/money";
+import { NAME_MAX, NOTE_MAX } from "@/utils/validation";
 import { useBudget, type SavingGoal } from "@/store/budget";
 import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
@@ -196,7 +197,9 @@ export function SavingGoalsSection() {
     if (!name) next.name = "Enter a goal name.";
     const target = parseAmount(draft.targetAmount);
     if (target == null) next.targetAmount = "Enter a target greater than zero.";
-    const saved = draft.savedAmount.trim() ? parseAmount(draft.savedAmount) : 0;
+    const saved = draft.savedAmount.trim()
+      ? parseAmount(draft.savedAmount, { allowZero: true })
+      : 0;
     if (saved == null) next.savedAmount = "Enter a valid saved amount.";
     if (Object.keys(next).length > 0 || target == null || saved == null) {
       setErrors(next);
@@ -652,6 +655,9 @@ export function SavingGoalsSection() {
                 }}
                 placeholder="Emergency fund"
                 error={Boolean(errors.name)}
+                autoCapitalize="words"
+                maxLength={NAME_MAX}
+                accessibilityLabel="Goal name"
               />
             </FormField>
             <FormField
@@ -702,6 +708,8 @@ export function SavingGoalsSection() {
                 }
                 placeholder="Optional notes"
                 multiline
+                maxLength={NOTE_MAX}
+                accessibilityLabel="Goal description"
               />
             </FormField>
             <View style={styles.sheetActions}>

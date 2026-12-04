@@ -62,6 +62,7 @@ export function SelectMenu({
         visible={open}
         transparent
         animationType="fade"
+        statusBarTranslucent
         onRequestClose={() => setOpen(false)}
       >
         <View style={[styles.overlay, { backgroundColor: colors.overlay }]}>

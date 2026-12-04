@@ -19,7 +19,7 @@ export function TransactionRow({
   const formatINR = useCurrency().format;
   const isIncome = tx.amount > 0;
   const accent = getCategoryColor(tx.category, colors);
-  const amountLabel = `${isIncome ? "+" : "-"}${formatINR(tx.amount)}`;
+  const amountLabel = `${isIncome ? "+" : "-"}${formatINR(Math.abs(tx.amount))}`;
   const amountColor = isIncome ? colors.green : colors.red;
 
   if (variant === "card") {

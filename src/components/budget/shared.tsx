@@ -1,7 +1,14 @@
-import { StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
+import {
+  StyleSheet,
+  TextInput,
+  TouchableOpacity,
+  View,
+  type TextInputProps,
+} from "react-native";
 import { ThemedText } from "@/components/common/themed-text";
 import { useAppColors } from "@/hooks/theme-preference";
-import { budgetStatus, type BudgetStatus } from "@/utils/money";
+import { colorWithAlpha } from "@/constants/theme";
+import { sanitizeAmount, budgetStatus, type BudgetStatus } from "@/utils/money";
 
 export function StatusChip({ percent }: { percent: number }) {
   const colors = useAppColors();
@@ -16,7 +23,7 @@ export function StatusChip({ percent }: { percent: number }) {
     status === "Overspending"
       ? colors.redTint
       : status === "Watch Your Spending"
-        ? colors.incomeTint
+        ? colorWithAlpha(colors.amber, 0.16)
         : colors.incomeTint;
 
   return (
@@ -47,7 +54,9 @@ export function PillButton({
 
   return (
     <TouchableOpacity
+      accessibilityRole="button"
       onPress={onPress}
+      hitSlop={4}
       style={[styles.pill, { backgroundColor: background, borderColor: border }]}
     >
       <ThemedText style={[styles.pillText, { color }]}>{label}</ThemedText>
@@ -70,11 +79,13 @@ export function AmountField({
   return (
     <TextInput
       value={value}
-      onChangeText={onChange}
+      onChangeText={(next) => onChange(sanitizeAmount(next))}
       placeholder={placeholder}
       placeholderTextColor={colors.muted}
       keyboardType="decimal-pad"
       inputMode="decimal"
+      maxLength={12}
+      accessibilityLabel={placeholder}
       style={[
         styles.input,
         {
@@ -87,18 +98,69 @@ export function AmountField({
   );
 }
 
+type TextKeyboard = "default" | "email" | "phone" | "number" | "url";
+
+const TEXT_KEYBOARD: Record<TextKeyboard, Partial<TextInputProps>> = {
+  default: {
+    keyboardType: "default",
+    autoCapitalize: "sentences",
+    inputMode: "text",
+  },
+  email: {
+    keyboardType: "email-address",
+    autoCapitalize: "none",
+    autoCorrect: false,
+    inputMode: "email",
+    autoComplete: "email",
+    textContentType: "emailAddress",
+  },
+  phone: {
+    keyboardType: "phone-pad",
+    autoCapitalize: "none",
+    autoCorrect: false,
+    inputMode: "tel",
+    autoComplete: "tel",
+    textContentType: "telephoneNumber",
+  },
+  number: {
+    keyboardType: "number-pad",
+    autoCapitalize: "none",
+    autoCorrect: false,
+    inputMode: "numeric",
+  },
+  url: {
+    keyboardType: "url",
+    autoCapitalize: "none",
+    autoCorrect: false,
+    inputMode: "url",
+    autoComplete: "url",
+  },
+};
+
 export function TextField({
   value,
   onChange,
   placeholder,
   multiline,
   error,
+  keyboard = "default",
+  maxLength,
+  autoCapitalize,
+  returnKeyType,
+  onSubmitEditing,
+  accessibilityLabel,
 }: {
   value: string;
   onChange: (value: string) => void;
   placeholder: string;
   multiline?: boolean;
   error?: boolean;
+  keyboard?: TextKeyboard;
+  maxLength?: number;
+  autoCapitalize?: TextInputProps["autoCapitalize"];
+  returnKeyType?: TextInputProps["returnKeyType"];
+  onSubmitEditing?: TextInputProps["onSubmitEditing"];
+  accessibilityLabel?: string;
 }) {
   const colors = useAppColors();
   return (
@@ -108,7 +170,14 @@ export function TextField({
       placeholder={placeholder}
       placeholderTextColor={colors.muted}
       multiline={multiline}
+      maxLength={maxLength}
+      returnKeyType={returnKeyType ?? (multiline ? "default" : "done")}
+      blurOnSubmit={!multiline}
+      onSubmitEditing={onSubmitEditing}
+      accessibilityLabel={accessibilityLabel ?? placeholder}
       textAlignVertical={multiline ? "top" : "center"}
+      {...TEXT_KEYBOARD[keyboard]}
+      autoCapitalize={autoCapitalize ?? TEXT_KEYBOARD[keyboard].autoCapitalize}
       style={[
         styles.input,
         multiline && styles.textarea,
@@ -164,8 +233,11 @@ const styles = StyleSheet.create({
   pill: {
     borderWidth: 1,
     borderRadius: 10,
+    minHeight: 40,
     paddingHorizontal: 10,
     paddingVertical: 8,
+    alignItems: "center",
+    justifyContent: "center",
   },
   pillText: { fontSize: 12, fontWeight: "700" },
   input: {

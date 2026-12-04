@@ -1,4 +1,4 @@
-import { TextField } from "@/components/budget/shared";
+import { AmountField, TextField } from "@/components/budget/shared";
 import { ThemedText } from "@/components/common/themed-text";
 import { DatePickerField } from "@/components/forms/DatePickerField";
 import { FormField } from "@/components/forms/FormField";
@@ -17,7 +17,7 @@ import {
   type WalletRecord,
 } from "@/types/wallet";
 import { isValidISODate, todayISO } from "@/utils/dates";
-import { sanitizeAmount } from "@/utils/money";
+import { NAME_MAX, NOTE_MAX } from "@/utils/validation";
 import { CURRENCIES, type CurrencyCode } from "@/utils/currency";
 import {
   defaultWalletId,
@@ -361,6 +361,9 @@ export default function WalletsScreen() {
             }}
             placeholder="Commonwealth Bank"
             error={Boolean(formError) && !draft.name.trim()}
+            autoCapitalize="words"
+            maxLength={NAME_MAX}
+            accessibilityLabel="Wallet name"
           />
         </FormField>
         <ThemedText style={{ color: colors.text, fontWeight: "700" }}>
@@ -402,14 +405,18 @@ export default function WalletsScreen() {
                 setDraft((current) => ({ ...current, customType }))
               }
               placeholder="PayPal, crypto, or another store"
+              autoCapitalize="words"
+              maxLength={NAME_MAX}
+              accessibilityLabel="Custom wallet type"
             />
           </FormField>
         ) : null}
         <FormField label="Opening balance">
-          <TextField
+          <AmountField
             value={opening}
-            onChange={(value) => setOpening(sanitizeAmount(value))}
+            onChange={setOpening}
             placeholder="0.00"
+            error={formError === "Enter an opening balance of zero or more."}
           />
         </FormField>
         <ThemedText style={{ color: colors.text, fontWeight: "700" }}>
@@ -447,6 +454,8 @@ export default function WalletsScreen() {
               setDraft((current) => ({ ...current, description }))
             }
             placeholder="Optional"
+            maxLength={NOTE_MAX}
+            accessibilityLabel="Wallet description"
           />
         </FormField>
         <ThemedText style={{ color: colors.text, fontWeight: "700" }}>
@@ -474,6 +483,9 @@ export default function WalletsScreen() {
               setDraft((current) => ({ ...current, nickname }))
             }
             placeholder="Everyday spending"
+            autoCapitalize="words"
+            maxLength={NAME_MAX}
+            accessibilityLabel="Account nickname"
           />
         </FormField>
         <FormField label="Last four digits">
@@ -486,9 +498,12 @@ export default function WalletsScreen() {
               }))
             }
             placeholder="1234"
+            keyboard="number"
+            maxLength={4}
+            accessibilityLabel="Last four digits"
           />
         </FormField>
-        {formError ? (
+        {formError && draft.name.trim() ? (
           <ThemedText style={{ color: colors.red }}>{formError}</ThemedText>
         ) : null}
         <View style={styles.formActions}>
@@ -531,9 +546,9 @@ export default function WalletsScreen() {
         </ThemedText>
         <WalletPicker wallets={active} selectedId={toId} onSelect={setToId} />
         <FormField label="Amount" required>
-          <TextField
+          <AmountField
             value={transferAmount}
-            onChange={(value) => setTransferAmount(sanitizeAmount(value))}
+            onChange={setTransferAmount}
             placeholder="0.00"
           />
         </FormField>
@@ -543,6 +558,8 @@ export default function WalletsScreen() {
             value={transferNote}
             onChange={setTransferNote}
             placeholder="Optional"
+            maxLength={NOTE_MAX}
+            accessibilityLabel="Transfer note"
           />
         </FormField>
         {transferError ? (

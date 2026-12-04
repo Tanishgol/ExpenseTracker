@@ -421,7 +421,7 @@ export default function HomeScreen() {
                       >
                         {hideBalances
                           ? "••••••"
-                          : `${isIncome ? "+" : "-"}${formatINR(tx.amount)}`}
+                          : `${isIncome ? "+" : "-"}${formatINR(Math.abs(tx.amount))}`}
                       </ThemedText>
                     </View>
                   );

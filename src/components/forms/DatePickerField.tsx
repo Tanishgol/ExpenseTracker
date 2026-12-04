@@ -105,6 +105,7 @@ export function DatePickerField({
         visible={open}
         transparent
         animationType="fade"
+        statusBarTranslucent
         onRequestClose={() => setOpen(false)}
       >
         <View style={[styles.overlay, { backgroundColor: colors.overlay }]}>
@@ -186,12 +187,22 @@ export function DatePickerField({
               })}
             </View>
             <View style={styles.quickRow}>
-              <TouchableOpacity onPress={() => onChange(todayISO())}>
+              <TouchableOpacity
+                onPress={() => {
+                  onChange(todayISO());
+                  setOpen(false);
+                }}
+              >
                 <ThemedText style={{ color: colors.green, fontWeight: "700" }}>
                   Today
                 </ThemedText>
               </TouchableOpacity>
-              <TouchableOpacity onPress={() => onChange(addDays(todayISO(), -1))}>
+              <TouchableOpacity
+                onPress={() => {
+                  onChange(addDays(todayISO(), -1));
+                  setOpen(false);
+                }}
+              >
                 <ThemedText style={{ color: colors.muted, fontWeight: "600" }}>
                   Yesterday
                 </ThemedText>

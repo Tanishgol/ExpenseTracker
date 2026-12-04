@@ -13,10 +13,16 @@ import { useTransactions } from "@/store/transactions";
 import { useWallets } from "@/store/wallets";
 import { defaultWalletId } from "@/utils/wallets";
 import { router, useLocalSearchParams, type Href } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentRef,
+} from "react";
 import {
   KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -51,6 +57,8 @@ export default function AddTransactionScreen() {
   const params = useLocalSearchParams<{ id?: string | string[] }>();
   const editId = typeof params.id === "string" ? params.id : params.id?.[0];
   const submitting = useRef(false);
+  const titleRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const noteRef = useRef<ComponentRef<typeof TextInput>>(null);
 
   const [type, setType] = useState<TransactionType>("expense");
   const [title, setTitle] = useState("");
@@ -208,11 +216,12 @@ export default function AddTransactionScreen() {
       <SafeAreaView edges={["left", "right"]} style={styles.safeArea}>
         <KeyboardAvoidingView
           style={styles.flex}
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          behavior="padding"
         >
           <ScrollView
             contentContainerStyle={styles.content}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
             showsVerticalScrollIndicator={false}
           >
             <View style={styles.header}>
@@ -276,7 +285,7 @@ export default function AddTransactionScreen() {
                   clearError("amount");
                 }}
                 placeholder="0.00"
-                placeholderTextColor={colors.text}
+                placeholderTextColor={colors.muted}
                 keyboardType="decimal-pad"
                 inputMode="decimal"
                 maxLength={AMOUNT_MAX}
@@ -356,9 +365,14 @@ export default function AddTransactionScreen() {
                   setTitle(value);
                   clearError("title");
                 }}
+                ref={titleRef}
                 placeholder="What was this for?"
                 placeholderTextColor={colors.muted}
                 maxLength={TITLE_MAX}
+                autoCapitalize="sentences"
+                returnKeyType="next"
+                blurOnSubmit={false}
+                onSubmitEditing={() => noteRef.current?.focus()}
                 accessibilityLabel="Title"
                 style={[
                   styles.note,
@@ -481,9 +495,11 @@ export default function AddTransactionScreen() {
               <TextInput
                 value={note}
                 onChangeText={setNote}
+                ref={noteRef}
                 placeholder="Optional"
                 placeholderTextColor={colors.muted}
                 maxLength={NOTE_MAX}
+                returnKeyType="done"
                 accessibilityLabel="Note"
                 style={[
                   styles.note,

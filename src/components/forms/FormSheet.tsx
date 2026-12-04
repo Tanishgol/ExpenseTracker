@@ -8,6 +8,7 @@ import {
   StyleSheet,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ThemedText } from "@/components/common/themed-text";
 import { useAppColors } from "@/hooks/theme-preference";
 
@@ -16,42 +17,68 @@ export function FormSheet({
   title,
   onClose,
   children,
+  footer,
+  scroll = true,
 }: {
   visible: boolean;
   title: string;
   onClose: () => void;
   children: ReactNode;
+  footer?: ReactNode;
+  scroll?: boolean;
 }) {
   const colors = useAppColors();
+  const insets = useSafeAreaInsets();
+  const bottomPad = Math.max(28, insets.bottom + 12);
 
   return (
     <Modal
       visible={visible}
       transparent
       animationType="slide"
+      statusBarTranslucent
       onRequestClose={onClose}
     >
       <KeyboardAvoidingView
         style={styles.flex}
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        behavior="padding"
+        keyboardVerticalOffset={Platform.OS === "ios" ? insets.top : 0}
       >
         <View style={[styles.overlay, { backgroundColor: colors.overlay }]}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+          <Pressable
+            accessibilityLabel="Close"
+            style={StyleSheet.absoluteFill}
+            onPress={onClose}
+          />
           <View
             style={[
               styles.sheet,
-              { backgroundColor: colors.bgApp, borderColor: colors.grid },
+              {
+                backgroundColor: colors.bgApp,
+                borderColor: colors.grid,
+                paddingBottom: footer ? 12 : 0,
+              },
             ]}
           >
             <ThemedText style={[styles.title, { color: colors.text }]}>
               {title}
             </ThemedText>
-            <ScrollView
-              keyboardShouldPersistTaps="handled"
-              contentContainerStyle={styles.body}
-            >
-              {children}
-            </ScrollView>
+            {scroll ? (
+              <ScrollView
+                keyboardShouldPersistTaps="handled"
+                keyboardDismissMode="on-drag"
+                contentContainerStyle={[styles.body, { paddingBottom: bottomPad }]}
+              >
+                {children}
+              </ScrollView>
+            ) : (
+              <View style={[styles.body, styles.unscrolled]}>{children}</View>
+            )}
+            {footer ? (
+              <View style={[styles.footer, { paddingBottom: bottomPad }]}>
+                {footer}
+              </View>
+            ) : null}
           </View>
         </View>
       </KeyboardAvoidingView>
@@ -75,5 +102,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     marginBottom: 8,
   },
-  body: { paddingHorizontal: 16, paddingBottom: 28, gap: 12 },
+  body: { paddingHorizontal: 16, gap: 12 },
+  unscrolled: { flexShrink: 1 },
+  footer: { paddingHorizontal: 16, paddingTop: 8 },
 });

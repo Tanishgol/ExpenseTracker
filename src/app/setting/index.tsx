@@ -12,6 +12,7 @@ import { useBudget } from "@/store/budget";
 import { useProfile } from "@/store/profile";
 import { useSettings, type AppLanguage } from "@/store/settings";
 import { CURRENCIES, type CurrencyCode } from "@/utils/currency";
+import { EMAIL_MAX, isValidEmail, NAME_MAX } from "@/utils/validation";
 import { useTransactions, type TransactionRecord } from "@/store/transactions";
 import { useWallets } from "@/store/wallets";
 import Constants from "expo-constants";
@@ -169,15 +170,26 @@ export default function SettingScreen() {
       setEditor("name");
       return;
     }
-    if (!email.trim() || !email.includes("@")) {
+    if (name.trim().length > NAME_MAX) {
+      setNameError(`Use ${NAME_MAX} characters or fewer.`);
+      setEditor("name");
+      return;
+    }
+    if (!isValidEmail(email)) {
       setEmailError("Enter a valid email address.");
       setEditor("email");
       return;
     }
     const trimmed = name.trim();
+    const previousFirst = profile.name.trim().split(/\s+/)[0] ?? "";
+    const nextFirst = trimmed.split(/\s+/)[0] ?? trimmed;
+    const displayName =
+      !profile.displayName.trim() || profile.displayName.trim() === previousFirst
+        ? nextFirst
+        : profile.displayName;
     profile.updateProfile({
       name: trimmed,
-      displayName: trimmed.split(/\s+/)[0] ?? trimmed,
+      displayName,
       email: email.trim(),
     });
     settings.updateSettings({ currency, language, accountCleared: false });
@@ -326,6 +338,9 @@ export default function SettingScreen() {
             }}
             placeholder="Your name"
             error={Boolean(nameError)}
+            autoCapitalize="words"
+            maxLength={NAME_MAX}
+            accessibilityLabel="Full name"
           />
         </FormField>
         <Pressable
@@ -333,6 +348,10 @@ export default function SettingScreen() {
           onPress={() => {
             if (!name.trim()) {
               setNameError("Enter your full name.");
+              return;
+            }
+            if (name.trim().length > NAME_MAX) {
+              setNameError(`Use ${NAME_MAX} characters or fewer.`);
               return;
             }
             setEditor(null);
@@ -359,12 +378,15 @@ export default function SettingScreen() {
             }}
             placeholder="you@email.com"
             error={Boolean(emailError)}
+            keyboard="email"
+            maxLength={EMAIL_MAX}
+            accessibilityLabel="Email address"
           />
         </FormField>
         <Pressable
           accessibilityRole="button"
           onPress={() => {
-            if (!email.trim() || !email.includes("@")) {
+            if (!isValidEmail(email)) {
               setEmailError("Enter a valid email address.");
               return;
             }

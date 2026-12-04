@@ -1,7 +1,6 @@
 import { useState } from "react";
 import {
   KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -20,10 +19,13 @@ import { useCurrency } from "@/hooks/use-currency";
 import { useAppColors, useThemePreference } from "@/hooks/theme-preference";
 import { useProfile } from "@/store/profile";
 import { useTransactions } from "@/store/transactions";
-
-function isValidEmail(value: string) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
-}
+import {
+  EMAIL_MAX,
+  isValidEmail,
+  isValidPhone,
+  NAME_MAX,
+  sanitizePhone,
+} from "@/utils/validation";
 
 export default function ProfileScreen() {
   const colors = useAppColors();
@@ -39,7 +41,11 @@ export default function ProfileScreen() {
     phone: profile.phone,
     city: profile.city,
   });
-  const [errors, setErrors] = useState<{ name?: string; email?: string }>({});
+  const [errors, setErrors] = useState<{
+    name?: string;
+    email?: string;
+    phone?: string;
+  }>({});
   const [saved, setSaved] = useState(false);
 
   const openEditor = () => {
@@ -56,10 +62,17 @@ export default function ProfileScreen() {
   };
 
   const saveProfile = () => {
-    const nextErrors: { name?: string; email?: string } = {};
-    if (!draft.name.trim()) nextErrors.name = "Enter your name.";
+    const nextErrors: { name?: string; email?: string; phone?: string } = {};
+    const name = draft.name.trim();
+    if (!name) nextErrors.name = "Enter your name.";
+    else if (name.length > NAME_MAX) {
+      nextErrors.name = `Use ${NAME_MAX} characters or fewer.`;
+    }
     if (draft.email.trim() && !isValidEmail(draft.email)) {
       nextErrors.email = "Enter a valid email address.";
+    }
+    if (draft.phone.trim() && !isValidPhone(draft.phone)) {
+      nextErrors.phone = "Enter a phone number with 8 to 15 digits.";
     }
     if (Object.keys(nextErrors).length) {
       setErrors(nextErrors);
@@ -84,7 +97,7 @@ export default function ProfileScreen() {
       <SafeAreaView edges={["left", "right"]} style={styles.safeArea}>
         <KeyboardAvoidingView
           style={styles.flex}
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          behavior="padding"
         >
           <ScrollView
             contentContainerStyle={styles.content}
@@ -289,6 +302,10 @@ export default function ProfileScreen() {
             }}
             placeholder="Your name"
             error={Boolean(errors.name)}
+            autoCapitalize="words"
+            maxLength={NAME_MAX}
+            returnKeyType="next"
+            accessibilityLabel="Full name"
           />
         </FormField>
         <FormField label="Display name">
@@ -298,6 +315,9 @@ export default function ProfileScreen() {
               setDraft((current) => ({ ...current, displayName: value }))
             }
             placeholder="Shown on the dashboard"
+            autoCapitalize="words"
+            maxLength={NAME_MAX}
+            accessibilityLabel="Display name"
           />
         </FormField>
         <FormField label="Email" error={errors.email}>
@@ -309,15 +329,25 @@ export default function ProfileScreen() {
             }}
             placeholder="you@email.com"
             error={Boolean(errors.email)}
+            keyboard="email"
+            maxLength={EMAIL_MAX}
+            accessibilityLabel="Email"
           />
         </FormField>
-        <FormField label="Phone">
+        <FormField label="Phone" error={errors.phone}>
           <TextField
             value={draft.phone}
-            onChange={(value) =>
-              setDraft((current) => ({ ...current, phone: value }))
-            }
+            onChange={(value) => {
+              setDraft((current) => ({
+                ...current,
+                phone: sanitizePhone(value),
+              }));
+              setErrors((current) => ({ ...current, phone: undefined }));
+            }}
             placeholder="Optional"
+            error={Boolean(errors.phone)}
+            keyboard="phone"
+            accessibilityLabel="Phone"
           />
         </FormField>
         <FormField label="City">
@@ -327,6 +357,9 @@ export default function ProfileScreen() {
               setDraft((current) => ({ ...current, city: value }))
             }
             placeholder="Melbourne"
+            autoCapitalize="words"
+            maxLength={NAME_MAX}
+            accessibilityLabel="City"
           />
         </FormField>
         <PillButton label="Save profile" tone="primary" onPress={saveProfile} />

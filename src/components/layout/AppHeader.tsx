@@ -136,6 +136,7 @@ export function AppHeader() {
         visible={menuOpen}
         transparent
         animationType="fade"
+        statusBarTranslucent
         onRequestClose={() => setMenuOpen(false)}
       >
         <View style={[styles.overlay, { backgroundColor: colors.overlay }]}>

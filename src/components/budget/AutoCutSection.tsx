@@ -16,6 +16,7 @@ import { useCurrency } from "@/hooks/use-currency";
 import { useAppColors } from "@/hooks/theme-preference";
 import { formatDisplayDate, todayISO } from "@/utils/dates";
 import { parseAmount, sanitizeAmount } from "@/utils/money";
+import { NAME_MAX, NOTE_MAX } from "@/utils/validation";
 import { nextOccurrence, type RecurringFrequency } from "@/utils/recurring";
 import { autocutEstimates, useBudget, type AutoCut } from "@/store/budget";
 import { useTransactions } from "@/store/transactions";
@@ -566,6 +567,9 @@ export function AutoCutSection() {
                 }}
                 placeholder="Netflix"
                 error={Boolean(errors.title)}
+                autoCapitalize="words"
+                maxLength={NAME_MAX}
+                accessibilityLabel="Transaction title"
               />
             </FormField>
             <FormField
@@ -625,6 +629,8 @@ export function AutoCutSection() {
                 }
                 placeholder="Optional notes"
                 multiline
+                maxLength={NOTE_MAX}
+                accessibilityLabel="AutoCut description"
               />
             </FormField>
             <View style={styles.sheetActions}>

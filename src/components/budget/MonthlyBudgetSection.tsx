@@ -688,10 +688,15 @@ export function MonthlyBudgetSection() {
         visible={allOpen}
         title={`Edit all limits · ${formatMonthName(monthKey)}`}
         onClose={() => setAllOpen(false)}
+        scroll={false}
+        footer={
+          <PillButton label="Save limits" tone="primary" onPress={saveAll} />
+        }
       >
         <ScrollView
           style={styles.allScroll}
           keyboardShouldPersistTaps="handled"
+          nestedScrollEnabled
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.allList}>
@@ -724,7 +729,6 @@ export function MonthlyBudgetSection() {
             ))}
           </View>
         </ScrollView>
-        <PillButton label="Save limits" tone="primary" onPress={saveAll} />
       </FormSheet>
     </View>
   );

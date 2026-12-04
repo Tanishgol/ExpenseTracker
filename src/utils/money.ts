@@ -5,10 +5,14 @@ export function sanitizeAmount(value: string): string {
   return `${whole}.${rest.join("").slice(0, 2)}`;
 }
 
-export function parseAmount(value: string): number | null {
+export function parseAmount(
+  value: string,
+  options?: { allowZero?: boolean },
+): number | null {
   if (!value.trim()) return null;
   const amount = Number(value);
-  if (!Number.isFinite(amount) || amount <= 0) return null;
+  if (!Number.isFinite(amount) || amount < 0) return null;
+  if (amount === 0) return options?.allowZero ? 0 : null;
   return Math.round(amount * 100) / 100;
 }
 

@@ -7,7 +7,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { router, useLocalSearchParams, type Href } from "expo-router";
 import Svg, { Path } from "react-native-svg";
 import { ThemedText } from "@/components/common/themed-text";
@@ -164,6 +164,7 @@ export default function TransactionScreen() {
         <ScrollView
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.header}>
@@ -193,6 +194,10 @@ export default function TransactionScreen() {
               onChangeText={setQuery}
               placeholder="Search notes, categories, amounts"
               placeholderTextColor={colors.muted}
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="search"
+              maxLength={80}
               accessibilityLabel="Search transactions"
               style={[styles.searchInput, { color: colors.text }]}
             />
@@ -334,6 +339,7 @@ function TransactionSheet({
   onDelete: () => void;
 }) {
   const colors = useAppColors();
+  const insets = useSafeAreaInsets();
   const { wallets } = useWallets();
   const formatAmount = useCurrency().format;
   const income = transaction?.type === "income";
@@ -344,6 +350,7 @@ function TransactionSheet({
       visible={transaction != null}
       transparent
       animationType="slide"
+      statusBarTranslucent
       onRequestClose={onClose}
     >
       <View style={styles.modalRoot}>
@@ -353,7 +360,15 @@ function TransactionSheet({
           onPress={onClose}
         />
         {transaction ? (
-          <View style={[styles.sheet, { backgroundColor: colors.bgCard }]}>
+          <View
+            style={[
+              styles.sheet,
+              {
+                backgroundColor: colors.bgCard,
+                paddingBottom: Math.max(28, insets.bottom + 12),
+              },
+            ]}
+          >
             <View style={[styles.handle, { backgroundColor: colors.grid }]} />
             <View style={styles.sheetHeader}>
               <ThemedText style={[styles.sheetTitle, { color: colors.text }]}>
@@ -506,7 +521,6 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 24,
     paddingHorizontal: 20,
     paddingTop: 10,
-    paddingBottom: 28,
     gap: 14,
   },
   handle: {
