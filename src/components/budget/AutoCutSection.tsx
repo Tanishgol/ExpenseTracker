@@ -1,25 +1,25 @@
 import {
-  AmountField,
-  Notice,
-  PillButton,
-  TextField,
+    AmountField,
+    Notice,
+    PillButton,
+    TextField,
 } from "@/components/budget/shared";
 import { ThemedText } from "@/components/common/themed-text";
-import { AppCard } from "@/components/ui/AppCard";
-import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { DatePickerField } from "@/components/forms/DatePickerField";
 import { FormField } from "@/components/forms/FormField";
 import { FormSheet } from "@/components/forms/FormSheet";
 import { SelectMenu } from "@/components/forms/SelectMenu";
+import { AppCard } from "@/components/ui/AppCard";
+import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { EXPENSE_CATEGORIES } from "@/constants/categories";
-import { useCurrency } from "@/hooks/use-currency";
 import { useAppColors } from "@/hooks/theme-preference";
-import { formatDisplayDate, todayISO } from "@/utils/dates";
-import { parseAmount, sanitizeAmount } from "@/utils/money";
-import { NAME_MAX, NOTE_MAX } from "@/utils/validation";
-import { nextOccurrence, type RecurringFrequency } from "@/utils/recurring";
+import { useCurrency } from "@/hooks/use-currency";
 import { autocutEstimates, useBudget, type AutoCut } from "@/store/budget";
 import { useTransactions } from "@/store/transactions";
+import { daysBetween, formatDisplayDate, todayISO } from "@/utils/dates";
+import { parseAmount, sanitizeAmount } from "@/utils/money";
+import { nextOccurrence, type RecurringFrequency } from "@/utils/recurring";
+import { NAME_MAX, NOTE_MAX } from "@/utils/validation";
 import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
@@ -52,12 +52,6 @@ const makeDraft = () => ({
   description: "",
 });
 type Draft = ReturnType<typeof makeDraft>;
-
-function daysBetween(fromISO: string, toISO: string) {
-  const from = new Date(`${fromISO}T00:00:00`).getTime();
-  const to = new Date(`${toISO}T00:00:00`).getTime();
-  return Math.round((to - from) / 86400000);
-}
 
 const capitalize = (value: string) =>
   value.charAt(0).toUpperCase() + value.slice(1);

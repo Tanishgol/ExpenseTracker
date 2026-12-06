@@ -1,3 +1,7 @@
+export function roundMoney(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
 export function sanitizeAmount(value: string): string {
   const cleaned = value.replace(/,/g, ".").replace(/[^\d.]/g, "");
   const [whole, ...rest] = cleaned.split(".");
@@ -13,7 +17,7 @@ export function parseAmount(
   const amount = Number(value);
   if (!Number.isFinite(amount) || amount < 0) return null;
   if (amount === 0) return options?.allowZero ? 0 : null;
-  return Math.round(amount * 100) / 100;
+  return roundMoney(amount);
 }
 
 export function usagePercent(spent: number, limit: number): number {

@@ -27,7 +27,8 @@ import {
 import { parseAmount, sanitizeAmount, usagePercent } from "@/utils/money";
 import { useBudget, useMonthlyBudget } from "@/store/budget";
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
+import { KeyboardScrollView } from "@/components/forms/keyboard-scroll";
 
 type Category = ReturnType<typeof useMonthlyBudget>["categories"][number];
 type Status = "over" | "near" | "ok" | "none";
@@ -693,9 +694,9 @@ export function MonthlyBudgetSection() {
           <PillButton label="Save limits" tone="primary" onPress={saveAll} />
         }
       >
-        <ScrollView
+        <KeyboardScrollView
           style={styles.allScroll}
-          keyboardShouldPersistTaps="handled"
+          bottomOffset={72}
           nestedScrollEnabled
           showsVerticalScrollIndicator={false}
         >
@@ -728,7 +729,7 @@ export function MonthlyBudgetSection() {
               </View>
             ))}
           </View>
-        </ScrollView>
+        </KeyboardScrollView>
       </FormSheet>
     </View>
   );

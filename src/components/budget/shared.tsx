@@ -1,10 +1,10 @@
 import {
   StyleSheet,
-  TextInput,
   TouchableOpacity,
   View,
   type TextInputProps,
 } from "react-native";
+import { KeyboardField } from "@/components/forms/keyboard-scroll";
 import { ThemedText } from "@/components/common/themed-text";
 import { useAppColors } from "@/hooks/theme-preference";
 import { colorWithAlpha } from "@/constants/theme";
@@ -77,7 +77,7 @@ export function AmountField({
 }) {
   const colors = useAppColors();
   return (
-    <TextInput
+    <KeyboardField
       value={value}
       onChangeText={(next) => onChange(sanitizeAmount(next))}
       placeholder={placeholder}
@@ -164,7 +164,7 @@ export function TextField({
 }) {
   const colors = useAppColors();
   return (
-    <TextInput
+    <KeyboardField
       value={value}
       onChangeText={onChange}
       placeholder={placeholder}

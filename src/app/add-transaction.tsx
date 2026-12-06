@@ -1,5 +1,6 @@
 import { ThemedText } from "@/components/common/themed-text";
 import { DatePickerField } from "@/components/forms/DatePickerField";
+import { KeyboardField, KeyboardScrollView } from "@/components/forms/keyboard-scroll";
 import { useToast } from "@/components/ui/Toast";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { categoriesForType, type TransactionType } from "@/constants/categories";
@@ -22,9 +23,7 @@ import {
   type ComponentRef,
 } from "react";
 import {
-  KeyboardAvoidingView,
   Pressable,
-  ScrollView,
   StyleSheet,
   TextInput,
   View,
@@ -214,16 +213,13 @@ export default function AddTransactionScreen() {
   return (
     <View style={[styles.page, { backgroundColor: colors.bgApp }]}>
       <SafeAreaView edges={["left", "right"]} style={styles.safeArea}>
-        <KeyboardAvoidingView
+        <KeyboardScrollView
           style={styles.flex}
-          behavior="padding"
+          padForKeyboard
+          bottomOffset={88}
+          contentContainerStyle={styles.content}
+          showsVerticalScrollIndicator={false}
         >
-          <ScrollView
-            contentContainerStyle={styles.content}
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="on-drag"
-            showsVerticalScrollIndicator={false}
-          >
             <View style={styles.header}>
               <ThemedText style={[styles.title, { color: colors.text }]}>
                 {editId ? "Edit transaction" : "Add transaction"}
@@ -278,7 +274,7 @@ export default function AddTransactionScreen() {
               <ThemedText style={[styles.currencyCode, { color: amountColor }]}>
                 {currencyCode}
               </ThemedText>
-              <TextInput
+              <KeyboardField
                 value={amount}
                 onChangeText={(value) => {
                   setAmount(sanitizeAmount(value));
@@ -359,7 +355,7 @@ export default function AddTransactionScreen() {
               <ThemedText style={[styles.sectionLabel, { color: colors.text }]}>
                 Title
               </ThemedText>
-              <TextInput
+              <KeyboardField
                 value={title}
                 onChangeText={(value) => {
                   setTitle(value);
@@ -492,7 +488,7 @@ export default function AddTransactionScreen() {
               <ThemedText style={[styles.sectionLabel, { color: colors.text }]}>
                 Note
               </ThemedText>
-              <TextInput
+              <KeyboardField
                 value={note}
                 onChangeText={setNote}
                 ref={noteRef}
@@ -529,8 +525,7 @@ export default function AddTransactionScreen() {
                     : "Save transaction"}
               </ThemedText>
             </Pressable>
-          </ScrollView>
-        </KeyboardAvoidingView>
+        </KeyboardScrollView>
       </SafeAreaView>
     </View>
   );

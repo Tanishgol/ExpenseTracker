@@ -19,13 +19,8 @@ import { useTransactions } from "@/store/transactions";
 import { currentMonthKey } from "@/utils/dates";
 import { router, type Href } from "expo-router";
 import { useState } from "react";
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  TextInput,
-  View,
-} from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
+import { KeyboardField, KeyboardScrollView } from "@/components/forms/keyboard-scroll";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Svg, { Circle, Path } from "react-native-svg";
 
@@ -123,10 +118,10 @@ export default function CategoryInformationScreen() {
   return (
     <View style={[styles.page, { backgroundColor: colors.bgApp }]}>
       <SafeAreaView edges={["left", "right"]} style={styles.safeArea}>
-        <ScrollView
+        <KeyboardScrollView
+          style={styles.flex}
+          padForKeyboard
           contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.heading}>
@@ -180,7 +175,7 @@ export default function CategoryInformationScreen() {
                 strokeLinecap="round"
               />
             </Svg>
-            <TextInput
+            <KeyboardField
               value={query}
               onChangeText={onSearch}
               placeholder="Search, e.g. coffee or rent"
@@ -270,7 +265,7 @@ export default function CategoryInformationScreen() {
               ))
             )}
           </AppCard>
-        </ScrollView>
+        </KeyboardScrollView>
       </SafeAreaView>
     </View>
   );
@@ -440,6 +435,7 @@ function CategoryItem({
 const styles = StyleSheet.create({
   page: { flex: 1 },
   safeArea: { flex: 1 },
+  flex: { flex: 1 },
   content: {
     paddingHorizontal: AppSpacing.s4,
     paddingTop: AppSpacing.s3,

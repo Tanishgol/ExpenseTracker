@@ -39,3 +39,22 @@ Docs: https://docs.expo.dev/eas/index.md
 - If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.
 - Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a development build: `npx expo run:ios|android` locally, or `eas build --profile development`.
 - Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies. Docs: https://docs.expo.dev/versions/latest/index.md
+
+## Architecture
+
+Screens compose UI. They read and update state through hooks. Stores own in-memory state and call `src/services/storage/persist.ts` (AsyncStorage). Pure calculations stay in `src/utils/`. Do not add a feature-folder layer: Expo Router already groups screens, and components are grouped by the surface they serve.
+
+```
+src/app/            Expo Router screens and layouts
+src/components/     presentation (ui, forms, layout, budget, wallet, common)
+src/store/          transactions, wallets, budget, profile, settings
+src/services/storage/   load/save and one-time legacy sample cleanup
+src/hooks/          theme preference, currency formatting
+src/types/          transaction and wallet records
+src/utils/          dates, money, currency, wallets, recurring, reports, validation
+src/constants/      categories, theme, storage keys
+```
+
+Flow: screen → component → store hook → service → AsyncStorage.
+
+Money is rounded with `roundMoney` in `src/utils/money.ts`. Income, expenses, and savings rate for the transaction totals, monthly budget, and reports all go through `summarize` in `src/utils/report.ts`. Transfers are excluded from those totals. Wallet balances are derived from the opening balance plus transactions and transfers; they are not stored separately. AutoCut expenses post to the default wallet. Existing stored records are loaded as-is.

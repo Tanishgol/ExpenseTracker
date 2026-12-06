@@ -134,12 +134,8 @@ export default function HomeScreen() {
   const walletSummary = summarizeWallets(wallets, transactions, transfers);
   const monthBalance = budgetMonth.income - budgetMonth.spent;
   const lastBalance = lastMonth.income - lastMonth.spent;
-  const savingsRate =
-    budgetMonth.income > 0 ? (monthBalance / budgetMonth.income) * 100 : 0;
-  const lastSavingsRate =
-    lastMonth.income > 0
-      ? ((lastMonth.income - lastMonth.spent) / lastMonth.income) * 100
-      : 0;
+  const savingsRate = budgetMonth.savingsRate;
+  const lastSavingsRate = lastMonth.savingsRate;
   const balanceTrend = monthTrend(monthBalance, lastBalance);
   const incomeTrend = monthTrend(budgetMonth.income, lastMonth.income);
   const expenseTrend = monthTrend(budgetMonth.spent, lastMonth.spent, true);

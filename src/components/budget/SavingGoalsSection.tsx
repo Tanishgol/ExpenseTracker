@@ -1,21 +1,21 @@
 import {
-  AmountField,
-  Notice,
-  PillButton,
-  TextField,
+    AmountField,
+    Notice,
+    PillButton,
+    TextField,
 } from "@/components/budget/shared";
 import { ThemedText } from "@/components/common/themed-text";
-import { AppCard } from "@/components/ui/AppCard";
 import { DatePickerField } from "@/components/forms/DatePickerField";
 import { FormField } from "@/components/forms/FormField";
 import { FormSheet } from "@/components/forms/FormSheet";
+import { AppCard } from "@/components/ui/AppCard";
 import { ProgressBar } from "@/components/ui/ProgressBar";
-import { useCurrency } from "@/hooks/use-currency";
 import { useAppColors } from "@/hooks/theme-preference";
-import { formatDisplayDate, todayISO } from "@/utils/dates";
+import { useCurrency } from "@/hooks/use-currency";
+import { useBudget, type SavingGoal } from "@/store/budget";
+import { daysBetween, formatDisplayDate, todayISO } from "@/utils/dates";
 import { parseAmount, sanitizeAmount } from "@/utils/money";
 import { NAME_MAX, NOTE_MAX } from "@/utils/validation";
-import { useBudget, type SavingGoal } from "@/store/budget";
 import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
@@ -44,12 +44,6 @@ const makeDraft = () => ({
   description: "",
 });
 type Draft = ReturnType<typeof makeDraft>;
-
-function daysBetween(fromISO: string, toISO: string) {
-  const from = new Date(`${fromISO}T00:00:00`).getTime();
-  const to = new Date(`${toISO}T00:00:00`).getTime();
-  return Math.round((to - from) / 86400000);
-}
 
 function describeGoal(goal: SavingGoal, today: string) {
   const remaining = Math.max(goal.targetAmount - goal.savedAmount, 0);

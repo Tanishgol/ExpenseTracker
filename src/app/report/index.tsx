@@ -170,16 +170,12 @@ export default function ReportScreen() {
   // Trends: last 6 calendar months, independent of the selected period.
   const trend = Array.from({ length: TREND_MONTHS }, (_, i) => {
     const key = shiftMonthKey(currentMonthKey(), i - (TREND_MONTHS - 1));
-    const inMonth = transactions.filter((tx) => tx.date.startsWith(key));
+    const month = summarize(transactions.filter((tx) => tx.date.startsWith(key)));
     return {
       key,
       label: shortMonth(key),
-      income: inMonth
-        .filter((tx) => tx.type === "income" && !tx.transferId)
-        .reduce((sum, tx) => sum + tx.amount, 0),
-      expense: inMonth
-        .filter((tx) => tx.type === "expense" && !tx.transferId)
-        .reduce((sum, tx) => sum + tx.amount, 0),
+      income: month.income,
+      expense: month.expenses,
     };
   });
   const trendMax = Math.max(1, ...trend.flatMap((m) => [m.income, m.expense]));

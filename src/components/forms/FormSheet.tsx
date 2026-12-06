@@ -1,15 +1,11 @@
 import { type ReactNode } from "react";
-import {
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  View,
-} from "react-native";
+import { Modal, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ThemedText } from "@/components/common/themed-text";
+import {
+  KeyboardScrollView,
+  useKeyboardInset,
+} from "@/components/forms/keyboard-scroll";
 import { useAppColors } from "@/hooks/theme-preference";
 
 export function FormSheet({
@@ -29,6 +25,7 @@ export function FormSheet({
 }) {
   const colors = useAppColors();
   const insets = useSafeAreaInsets();
+  const keyboard = useKeyboardInset();
   const bottomPad = Math.max(28, insets.bottom + 12);
 
   return (
@@ -39,58 +36,58 @@ export function FormSheet({
       statusBarTranslucent
       onRequestClose={onClose}
     >
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior="padding"
-        keyboardVerticalOffset={Platform.OS === "ios" ? insets.top : 0}
+      <View
+        style={[
+          styles.overlay,
+          { backgroundColor: colors.overlay, paddingBottom: keyboard },
+        ]}
       >
-        <View style={[styles.overlay, { backgroundColor: colors.overlay }]}>
-          <Pressable
-            accessibilityLabel="Close"
-            style={StyleSheet.absoluteFill}
-            onPress={onClose}
-          />
-          <View
-            style={[
-              styles.sheet,
-              {
-                backgroundColor: colors.bgApp,
-                borderColor: colors.grid,
-                paddingBottom: footer ? 12 : 0,
-              },
-            ]}
-          >
-            <ThemedText style={[styles.title, { color: colors.text }]}>
-              {title}
-            </ThemedText>
-            {scroll ? (
-              <ScrollView
-                keyboardShouldPersistTaps="handled"
-                keyboardDismissMode="on-drag"
-                contentContainerStyle={[styles.body, { paddingBottom: bottomPad }]}
-              >
-                {children}
-              </ScrollView>
-            ) : (
-              <View style={[styles.body, styles.unscrolled]}>{children}</View>
-            )}
-            {footer ? (
-              <View style={[styles.footer, { paddingBottom: bottomPad }]}>
-                {footer}
-              </View>
-            ) : null}
-          </View>
+        <Pressable
+          accessibilityLabel="Close"
+          style={StyleSheet.absoluteFill}
+          onPress={onClose}
+        />
+        <View
+          style={[
+            styles.sheet,
+            {
+              backgroundColor: colors.bgApp,
+              borderColor: colors.grid,
+              paddingBottom: footer ? 12 : 0,
+            },
+          ]}
+        >
+          <ThemedText style={[styles.title, { color: colors.text }]}>
+            {title}
+          </ThemedText>
+          {scroll ? (
+            <KeyboardScrollView
+              style={styles.scroll}
+              bottomOffset={footer ? bottomPad + 56 : bottomPad}
+              contentContainerStyle={[styles.body, { paddingBottom: bottomPad }]}
+            >
+              {children}
+            </KeyboardScrollView>
+          ) : (
+            <View style={[styles.body, styles.unscrolled]}>{children}</View>
+          )}
+          {footer ? (
+            <View style={[styles.footer, { paddingBottom: bottomPad }]}>
+              {footer}
+            </View>
+          ) : null}
         </View>
-      </KeyboardAvoidingView>
+      </View>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1 },
   overlay: { flex: 1, justifyContent: "flex-end" },
+  scroll: { flexGrow: 0, flexShrink: 1 },
   sheet: {
     maxHeight: "88%",
+    flexShrink: 1,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     borderWidth: 1,

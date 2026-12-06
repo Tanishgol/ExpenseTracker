@@ -17,7 +17,7 @@ import type {
   TransactionRecord,
   TransactionType,
 } from "@/types/transaction";
-import { isTransfer } from "@/types/transaction";
+import { summarize } from "@/utils/report";
 
 export type {
   NewTransaction,
@@ -91,14 +91,7 @@ export function TransactionsProvider({ children }: { children: ReactNode }) {
   }, [ready, transactions]);
 
   const value = useMemo<TransactionsValue>(() => {
-    const income = transactions
-      .filter((tx) => tx.type === "income" && !isTransfer(tx))
-      .reduce((sum, tx) => sum + tx.amount, 0);
-    const expenses = transactions
-      .filter((tx) => tx.type === "expense" && !isTransfer(tx))
-      .reduce((sum, tx) => sum + tx.amount, 0);
-    const balance = income - expenses;
-    const savingsRate = income > 0 ? (balance / income) * 100 : 0;
+    const { income, expenses, net: balance, savingsRate } = summarize(transactions);
     const sorted = [...transactions].sort(sortNewest);
 
     return {

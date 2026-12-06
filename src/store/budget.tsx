@@ -1,27 +1,28 @@
 import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
+    createContext,
+    useCallback,
+    useContext,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+    type ReactNode,
 } from "react";
 import { AppState } from "react-native";
 
 import { EXPENSE_CATEGORIES } from "@/constants/categories";
 import { STORAGE_KEYS } from "@/constants/storage";
-import { currentMonthKey, monthKeyFromISO, todayISO } from "@/utils/dates";
-import { loadJson, saveJson } from "@/services/storage/persist";
-import { dueOccurrences, nextOccurrence, type RecurringFrequency } from "@/utils/recurring";
 import {
-  isLegacyBudgetAmounts,
-  isUntouchedLegacyBudget,
-  withoutLegacyBudgetItems,
+    isLegacyBudgetAmounts,
+    isUntouchedLegacyBudget,
+    withoutLegacyBudgetItems,
 } from "@/services/storage/legacy-sample";
+import { loadJson, saveJson } from "@/services/storage/persist";
 import { useTransactions } from "@/store/transactions";
 import { useWallets } from "@/store/wallets";
+import { currentMonthKey, monthKeyFromISO, todayISO } from "@/utils/dates";
+import { dueOccurrences, nextOccurrence, type RecurringFrequency } from "@/utils/recurring";
+import { summarize } from "@/utils/report";
 import { defaultWalletId } from "@/utils/wallets";
 
 export type SavingContribution = {
@@ -392,12 +393,9 @@ export function useMonthlyBudget(monthKey = currentMonthKey()) {
     const monthTx = transactions.filter(
       (tx) => monthKeyFromISO(tx.date) === monthKey,
     );
-    const income = monthTx
-      .filter((tx) => tx.type === "income" && !tx.transferId)
-      .reduce((sum, tx) => sum + tx.amount, 0);
-    const spent = monthTx
-      .filter((tx) => tx.type === "expense" && !tx.transferId)
-      .reduce((sum, tx) => sum + tx.amount, 0);
+    const summary = summarize(monthTx);
+    const income = summary.income;
+    const spent = summary.expenses;
     const remaining = plan.monthlyBudget - spent;
     const categories = EXPENSE_CATEGORIES.map((name) => {
       const limit = plan.categoryLimits[name] ?? 0;
@@ -414,6 +412,7 @@ export function useMonthlyBudget(monthKey = currentMonthKey()) {
       monthKey,
       income,
       spent,
+      savingsRate: summary.savingsRate,
       remaining,
       monthlyBudget: plan.monthlyBudget,
       categories,

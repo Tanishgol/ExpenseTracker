@@ -103,6 +103,12 @@ export function addYears(isoDate: string, count: number): string {
   return toISODate(date);
 }
 
+export function daysBetween(fromISO: string, toISO: string): number {
+  const from = parseISODate(fromISO).getTime();
+  const to = parseISODate(toISO).getTime();
+  return Math.round((to - from) / 86_400_000);
+}
+
 export function daysBetweenInclusive(start: string, end: string): number {
   const a = parseISODate(start).getTime();
   const b = parseISODate(end).getTime();

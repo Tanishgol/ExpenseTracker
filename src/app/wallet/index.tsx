@@ -17,6 +17,7 @@ import {
   type WalletRecord,
 } from "@/types/wallet";
 import { isValidISODate, todayISO } from "@/utils/dates";
+import { roundMoney } from "@/utils/money";
 import { NAME_MAX, NOTE_MAX } from "@/utils/validation";
 import { CURRENCIES, type CurrencyCode } from "@/utils/currency";
 import {
@@ -49,7 +50,7 @@ function parseOpening(value: string): number | null {
   if (!value.trim()) return 0;
   const amount = Number(value);
   if (!Number.isFinite(amount) || amount < 0) return null;
-  return Math.round(amount * 100) / 100;
+  return roundMoney(amount);
 }
 
 export default function WalletsScreen() {
@@ -207,7 +208,7 @@ export default function WalletsScreen() {
       createTransfer({
         fromWalletId: fromId,
         toWalletId: toId,
-        amount: Math.round(amount * 100) / 100,
+        amount: roundMoney(amount),
         date: transferDate,
         note: transferNote,
       });

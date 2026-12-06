@@ -5,6 +5,7 @@ import {
   type WalletType,
 } from "@/types/wallet";
 import { isTransfer, type TransactionRecord } from "@/types/transaction";
+import { roundMoney } from "@/utils/money";
 
 export function walletTypeLabel(wallet: {
   type: WalletType;
@@ -23,10 +24,6 @@ export function walletSubtitle(wallet: WalletRecord): string {
       ? `•••• ${wallet.lastFour}`
       : "";
   return [walletTypeLabel(wallet), extra].filter(Boolean).join(" · ");
-}
-
-export function roundMoney(value: number): number {
-  return Math.round(value * 100) / 100;
 }
 
 export function walletActivity(

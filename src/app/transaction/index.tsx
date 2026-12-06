@@ -2,11 +2,10 @@ import { useMemo, useState } from "react";
 import {
   Modal,
   Pressable,
-  ScrollView,
   StyleSheet,
-  TextInput,
   View,
 } from "react-native";
+import { KeyboardField, KeyboardScrollView } from "@/components/forms/keyboard-scroll";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { router, useLocalSearchParams, type Href } from "expo-router";
 import Svg, { Path } from "react-native-svg";
@@ -161,10 +160,10 @@ export default function TransactionScreen() {
   return (
     <View style={[styles.page, { backgroundColor: colors.bgApp }]}>
       <SafeAreaView edges={["left", "right"]} style={styles.safeArea}>
-        <ScrollView
+        <KeyboardScrollView
+          style={styles.flex}
+          padForKeyboard
           contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.header}>
@@ -189,7 +188,7 @@ export default function TransactionScreen() {
             ]}
           >
             <SearchIcon color={colors.muted} />
-            <TextInput
+            <KeyboardField
               value={query}
               onChangeText={setQuery}
               placeholder="Search notes, categories, amounts"
@@ -311,7 +310,7 @@ export default function TransactionScreen() {
               </View>
             ))
           )}
-        </ScrollView>
+        </KeyboardScrollView>
         <TransactionSheet
           transaction={selected}
           onClose={() => setSelected(null)}
@@ -465,6 +464,7 @@ function Detail({ label, value }: { label: string; value: string }) {
 const styles = StyleSheet.create({
   page: { flex: 1 },
   safeArea: { flex: 1 },
+  flex: { flex: 1 },
   content: {
     paddingHorizontal: AppSpacing.s4,
     paddingTop: AppSpacing.s3,
