@@ -3,6 +3,7 @@ import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { View } from "react-native";
 
+import { DailyBackup } from "@/components/backup/daily-backup";
 import { AnimatedSplashOverlay } from "@/components/layout/animated-icon";
 import AppTabs from "@/components/layout/app-tabs";
 import { ToastProvider } from "@/components/ui/Toast";
@@ -58,6 +59,7 @@ function AppShell() {
       <View style={{ flex: 1, backgroundColor: colors.bgApp }}>
         <ToastProvider>
           <AnimatedSplashOverlay />
+          {dataReady ? <DailyBackup /> : null}
           {dataReady ? <AppTabs /> : null}
         </ToastProvider>
       </View>

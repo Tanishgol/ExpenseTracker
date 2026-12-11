@@ -9,7 +9,7 @@ import {
 
 import { STORAGE_KEYS } from "@/constants/storage";
 import { loadJson, saveJson } from "@/services/storage/persist";
-import { isSampleId, sampleDecision, sampleWallets } from "@/services/storage/sample-data";
+import { isSampleId } from "@/services/storage/legacy-sample";
 import { useTransactions } from "@/store/transactions";
 import {
     WALLET_COLOR_CHOICES,
@@ -119,7 +119,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    loadJson<WalletStore>(STORAGE_KEY).then(async (stored) => {
+    loadJson<WalletStore>(STORAGE_KEY).then((stored) => {
       if (cancelled) return;
       const loadedWallets = Array.isArray(stored?.wallets)
         ? stored.wallets.flatMap((item) => {
@@ -133,19 +133,8 @@ export function WalletProvider({ children }: { children: ReactNode }) {
             return transfer ? [transfer] : [];
           })
         : [];
-      const decision = await sampleDecision();
-      if (cancelled) return;
-      const onlySample =
-        loadedWallets.every((wallet) => isSampleId(wallet.id)) &&
-        loadedTransfers.every((transfer) => isSampleId(transfer.id));
-      if (decision === "seed" && (loadedWallets.length === 0 || onlySample)) {
-        const sample = sampleWallets();
-        setWallets(sample.wallets);
-        setTransfers(sample.transfers);
-      } else {
-        setWallets(loadedWallets);
-        setTransfers(loadedTransfers);
-      }
+      setWallets(loadedWallets.filter((wallet) => !isSampleId(wallet.id)));
+      setTransfers(loadedTransfers.filter((transfer) => !isSampleId(transfer.id)));
       setReady(true);
     });
     return () => {

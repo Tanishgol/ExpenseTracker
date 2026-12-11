@@ -40,12 +40,6 @@ export type BackupData = {
   settings: { currency: CurrencyCode };
 };
 
-export function backupFilename(kind: "json" | "csv", day = new Date().toISOString().slice(0, 10)) {
-  return kind === "json"
-    ? `ExpenseTracker_Backup_${day}.json`
-    : `ExpenseTracker_Transactions_${day}.csv`;
-}
-
 function csvCell(value: string | number) {
   let text = String(value);
   if (typeof value === "string" && /^[=+\-@]/.test(text)) text = `'${text}`;

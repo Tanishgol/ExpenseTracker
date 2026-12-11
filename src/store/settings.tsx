@@ -16,7 +16,9 @@ export type ThemePreference = "light" | "dark";
 export type AppSettings = {
   themePreference: ThemePreference;
   currency: CurrencyCode;
-  accountCleared: boolean;
+  backupFolderUri: string;
+  lastBackupOn: string;
+  lastBackupError: string;
 };
 
 type SettingsValue = AppSettings & {
@@ -29,7 +31,9 @@ const STORAGE_KEY = STORAGE_KEYS.settings;
 const DEFAULTS: AppSettings = {
   themePreference: "light",
   currency: "AUD",
-  accountCleared: false,
+  backupFolderUri: "",
+  lastBackupOn: "",
+  lastBackupError: "",
 };
 
 function savedTheme(value: unknown): ThemePreference {
@@ -54,7 +58,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         setSettings({
           themePreference: savedTheme(stored.themePreference),
           currency: savedCurrency(stored.currency),
-          accountCleared: stored.accountCleared === true,
+          backupFolderUri: typeof stored.backupFolderUri === "string" ? stored.backupFolderUri : "",
+          lastBackupOn: typeof stored.lastBackupOn === "string" ? stored.lastBackupOn : "",
+          lastBackupError: typeof stored.lastBackupError === "string" ? stored.lastBackupError : "",
         });
       }
       setReady(true);

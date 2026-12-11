@@ -10,7 +10,6 @@ import {
 import { STORAGE_KEYS } from "@/constants/storage";
 import { isLegacyProfileIdentity } from "@/services/storage/legacy-sample";
 import { loadJson, saveJson } from "@/services/storage/persist";
-import { sampleDecision, sampleProfile } from "@/services/storage/sample-data";
 import type { TransactionType } from "@/types/transaction";
 
 export type Profile = {
@@ -56,24 +55,25 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    loadJson<Profile>(STORAGE_KEY).then(async (stored) => {
+    loadJson<Profile>(STORAGE_KEY).then((stored) => {
       if (cancelled) return;
       const merged = { ...EMPTY_PROFILE, ...stored };
-      const cleared = isLegacyProfileIdentity(merged)
-        ? {
-            ...merged,
-            name: "",
-            displayName: "",
-            email: "",
-            city: merged.city === "Melbourne" ? "" : merged.city,
-          }
-        : merged;
-      const decision = await sampleDecision();
-      if (cancelled) return;
+      const legacy = isLegacyProfileIdentity(merged);
+      const sample = merged.name === "Sample User" && merged.email === "sample@example.com";
       setProfile(
-        !cleared.name.trim() && !cleared.email.trim() && decision === "seed"
-          ? { ...cleared, ...sampleProfile() }
-          : cleared,
+        legacy || sample
+          ? {
+              ...merged,
+              name: "",
+              displayName: "",
+              email: "",
+              phone: sample ? "" : merged.phone,
+              city:
+                (legacy && merged.city === "Melbourne") || (sample && merged.city === "Sample City")
+                  ? ""
+                  : merged.city,
+            }
+          : merged,
       );
       setReady(true);
     });

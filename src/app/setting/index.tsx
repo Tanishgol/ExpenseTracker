@@ -9,37 +9,41 @@ import {
 } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
 import {
-  isSampleId,
-  markSampleDismissed,
-  markSampleLoaded,
-  SAMPLE_EMAIL,
-  SAMPLE_NAME,
-  sampleBudget,
-  sampleProfile,
-  sampleTransactions,
-  sampleWallets,
-} from "@/services/storage/sample-data";
-import { pickJsonText, shareTextFile, writeCacheFile } from "@/services/storage/share-file";
+  chooseExpenseTrackerFolder,
+  listBackups,
+  readBackupFile,
+  saveAutomaticBackup,
+  saveCsvExport,
+  saveManualBackup,
+  type ListedBackup,
+} from "@/services/storage/public-backup";
+import {
+  pickJsonText,
+  readRecoveryBackup,
+  shareTextFile,
+  writeRecoveryBackup,
+} from "@/services/storage/share-file";
 import { useBudget } from "@/store/budget";
 import { useProfile } from "@/store/profile";
 import { useSettings } from "@/store/settings";
 import { useTransactions } from "@/store/transactions";
 import { useWallets } from "@/store/wallets";
 import {
-  backupFilename,
   mergeBackup,
   parseBackup,
   transactionsToCsv,
   type BackupData,
 } from "@/utils/backup";
+import { csvExportName, localDay, manualBackupName } from "@/utils/backup-files";
 import { CURRENCIES, type CurrencyCode } from "@/utils/currency";
 import { EMAIL_MAX, isValidEmail, NAME_MAX } from "@/utils/validation";
 import Constants from "expo-constants";
 import * as Crypto from "expo-crypto";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   Alert,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -47,9 +51,6 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
-
-const ACCOUNT_NAME = "Tanish Shailendrabhai Gol";
-const ACCOUNT_EMAIL = "goltanish2@gmail.com";
 
 type Editor = "name" | "email" | "currency" | null;
 
@@ -73,12 +74,8 @@ export default function SettingScreen() {
   } = useBudget();
 
   const [editor, setEditor] = useState<Editor>(null);
-  const [name, setName] = useState(
-    profile.name || (settings.accountCleared ? "" : ACCOUNT_NAME),
-  );
-  const [email, setEmail] = useState(
-    profile.email || (settings.accountCleared ? "" : ACCOUNT_EMAIL),
-  );
+  const [name, setName] = useState(profile.name);
+  const [email, setEmail] = useState(profile.email);
   const [currency, setCurrency] = useState<CurrencyCode>(settings.currency);
   const [applied, setApplied] = useState(false);
   const [nameError, setNameError] = useState("");
@@ -87,12 +84,12 @@ export default function SettingScreen() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteCode, setDeleteCode] = useState("");
   const [deleteError, setDeleteError] = useState("");
+  const [backupHistory, setBackupHistory] = useState<ListedBackup[]>([]);
+  const [backupNote, setBackupNote] = useState("");
 
   if (profile.ready && settings.ready && !applied) {
-    const fallbackName = settings.accountCleared ? "" : ACCOUNT_NAME;
-    const fallbackEmail = settings.accountCleared ? "" : ACCOUNT_EMAIL;
-    setName(profile.name.trim() || fallbackName);
-    setEmail(profile.email.trim() || fallbackEmail);
+    setName(profile.name.trim());
+    setEmail(profile.email.trim());
     setCurrency(settings.currency);
     setApplied(true);
   }
@@ -126,24 +123,186 @@ export default function SettingScreen() {
     }
   };
 
+  const csvText = () => {
+    const names = new Map(wallets.map((wallet) => [wallet.id, wallet.name]));
+    return transactionsToCsv(
+      transactions,
+      (id) => (id ? names.get(id) ?? "" : ""),
+      settings.currency,
+    );
+  };
+
+  const refreshBackups = async () => {
+    if (!settings.backupFolderUri) {
+      setBackupHistory([]);
+      setBackupNote("");
+      return;
+    }
+    try {
+      setBackupHistory(await listBackups(settings.backupFolderUri));
+      setBackupNote("");
+    } catch (error) {
+      setBackupNote(error instanceof Error ? error.message : "Could not read the backup folder.");
+    }
+  };
+
+  useEffect(() => {
+    const folder = settings.backupFolderUri;
+    if (!folder) return;
+    let cancelled = false;
+    listBackups(folder).then(
+      (files) => {
+        if (!cancelled) {
+          setBackupHistory(files);
+          setBackupNote("");
+        }
+      },
+      (error: unknown) => {
+        if (!cancelled) {
+          setBackupNote(error instanceof Error ? error.message : "Could not read the backup folder.");
+        }
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [settings.backupFolderUri, settings.lastBackupOn]);
+
+  const chooseFolder = async () => {
+    try {
+      const uri = await chooseExpenseTrackerFolder();
+      if (!uri) return;
+      settings.updateSettings({ backupFolderUri: uri, lastBackupError: "" });
+      notify("Documents/ExpenseTracker is ready. Open it in My Files.");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not create the folder.", "error");
+    }
+  };
+
   const exportCsv = () => {
     if (transactions.length === 0) {
       notify("No transactions to export.", "error");
       return;
     }
-    const names = new Map(wallets.map((wallet) => [wallet.id, wallet.name]));
-    void shareFile(
-      backupFilename("csv"),
-      transactionsToCsv(transactions, (id) => (id ? names.get(id) ?? "" : ""), settings.currency),
-      "text/csv",
-    );
+    const filename = csvExportName();
+    const contents = csvText();
+    if (Platform.OS !== "android") {
+      void shareFile(filename, contents, "text/csv");
+      return;
+    }
+    if (!settings.backupFolderUri) {
+      notify("Choose the Documents folder first.", "error");
+      return;
+    }
+    const write = (overwrite: boolean) => {
+      void saveCsvExport(settings.backupFolderUri, filename, contents, overwrite)
+        .then((result) => {
+          if (result === "exists") {
+            Alert.alert(
+              "Replace this CSV?",
+              `${filename} is already in Documents/ExpenseTracker.`,
+              [
+                { text: "Cancel", style: "cancel" },
+                { text: "Replace", onPress: () => write(true) },
+              ],
+            );
+            return;
+          }
+          notify(`Saved ${filename} in Documents/ExpenseTracker.`);
+        })
+        .catch((error: unknown) => {
+          notify(error instanceof Error ? error.message : "Could not save the CSV file.", "error");
+        });
+    };
+    write(false);
   };
 
   const exportJson = () => {
-    void shareFile(
-      backupFilename("json"),
-      JSON.stringify(currentBackup(), null, 2),
-      "application/json",
+    const filename = manualBackupName();
+    const backup = currentBackup();
+    if (Platform.OS !== "android") {
+      void shareFile(filename, JSON.stringify(backup), "application/json");
+      return;
+    }
+    if (!settings.backupFolderUri) {
+      notify("Choose the Documents folder first.", "error");
+      return;
+    }
+    void saveManualBackup(settings.backupFolderUri, backup, filename)
+      .then((result) => {
+        if (result.status === "exists") {
+          notify("That backup name already exists. Try again in a minute.", "error");
+          return;
+        }
+        notify(`Saved ${filename} in Documents/ExpenseTracker/Backups.`);
+        void refreshBackups();
+      })
+      .catch((error: unknown) => {
+        notify(error instanceof Error ? error.message : "Could not save the JSON backup.", "error");
+      });
+  };
+
+  const backupNow = () => {
+    if (!settings.backupFolderUri) {
+      notify("Choose the Documents folder first.", "error");
+      return;
+    }
+    const day = localDay();
+    const write = (overwrite: boolean) => {
+      void saveAutomaticBackup(settings.backupFolderUri, currentBackup(), day, overwrite)
+        .then((result) => {
+          if (result.status === "exists") {
+            Alert.alert(
+              "Replace today's backup?",
+              `${result.filename} is already in Documents/ExpenseTracker/Backups.`,
+              [
+                { text: "Keep it", style: "cancel" },
+                { text: "Replace", onPress: () => write(true) },
+              ],
+            );
+            return;
+          }
+          settings.updateSettings({ lastBackupOn: day, lastBackupError: "" });
+          notify(`Saved ${result.filename}.`);
+          void refreshBackups();
+        })
+        .catch((error: unknown) => {
+          const message = error instanceof Error ? error.message : "Could not save today's backup.";
+          settings.updateSettings({ lastBackupError: message });
+          notify(message, "error");
+        });
+    };
+    write(false);
+  };
+
+  const restoreListed = (item: ListedBackup) => {
+    Alert.alert(
+      "Restore this backup?",
+      "This replaces the records on this phone. A private recovery copy is saved first.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Restore",
+          style: "destructive",
+          onPress: () => {
+            void (async () => {
+              try {
+                const text = await readBackupFile(item.uri);
+                const parsed = parseBackup(text);
+                if ("error" in parsed) {
+                  notify(parsed.error, "error");
+                  return;
+                }
+                await writeRecoveryBackup(JSON.stringify(currentBackup()));
+                applyBackup(parsed.backup, parsed.backup.settings.currency);
+                notify(`Restored ${item.name}.`);
+              } catch (error) {
+                notify(error instanceof Error ? error.message : "Could not restore that backup.", "error");
+              }
+            })();
+          },
+        },
+      ],
     );
   };
 
@@ -162,27 +321,56 @@ export default function SettingScreen() {
     }
   };
 
+  const applyBackup = (backup: BackupData, currency: CurrencyCode | null) => {
+    replaceTransactions(backup.transactions);
+    replaceWallets(backup.wallets, backup.transfers);
+    replaceBudget(backup.budget);
+    if (currency) settings.updateSettings({ currency });
+  };
+
   const applyImport = async (mode: "replace" | "merge") => {
     const incoming = pendingImport;
     if (!incoming) return;
-    const snapshotName = `ExpenseTracker_Backup_before_import_${new Date().toISOString().slice(0, 10)}.json`;
+    const previous = currentBackup();
     try {
-      await writeCacheFile(snapshotName, JSON.stringify(currentBackup(), null, 2));
+      await writeRecoveryBackup(JSON.stringify(previous));
     } catch {
       notify("Import stopped because the current data could not be backed up.", "error");
       return;
     }
-    const next = mode === "merge" ? mergeBackup(currentBackup(), incoming).backup : incoming;
-    replaceTransactions(next.transactions);
-    replaceWallets(next.wallets, next.transfers);
-    replaceBudget(next.budget);
-    if (mode === "replace") settings.updateSettings({ currency: next.settings.currency });
+    const next = mode === "merge" ? mergeBackup(previous, incoming).backup : incoming;
+    try {
+      applyBackup(next, mode === "replace" ? next.settings.currency : null);
+    } catch {
+      applyBackup(previous, previous.settings.currency);
+      notify("Import failed and your previous records were put back.", "error");
+      return;
+    }
     setPendingImport(null);
     notify(
       mode === "merge"
-        ? `Imported records were added. Existing records were kept. A copy was saved as ${snapshotName}.`
-        : `Imported data replaced the current records. A copy was saved as ${snapshotName}.`,
+        ? "Imported records were added. Existing records were kept. Restore last backup can undo this."
+        : "Imported data replaced the current records. Restore last backup can undo this.",
     );
+  };
+
+  const restoreRecovery = async () => {
+    try {
+      const text = await readRecoveryBackup();
+      if (!text) {
+        notify("No recovery backup is saved yet.", "error");
+        return;
+      }
+      const parsed = parseBackup(text);
+      if ("error" in parsed) {
+        notify(parsed.error, "error");
+        return;
+      }
+      applyBackup(parsed.backup, parsed.backup.settings.currency);
+      notify("Restored the copy saved before the last import.");
+    } catch {
+      notify("Could not restore the recovery backup.", "error");
+    }
   };
 
   const saveChanges = () => {
@@ -213,75 +401,8 @@ export default function SettingScreen() {
       displayName,
       email: email.trim(),
     });
-    settings.updateSettings({ currency, accountCleared: false });
+    settings.updateSettings({ currency });
     notify("Changes saved.");
-  };
-
-  const hasRealRecords = () => {
-    if (transactions.some((tx) => !isSampleId(tx.id))) return true;
-    if (wallets.some((wallet) => !isSampleId(wallet.id))) return true;
-    if (transfers.some((transfer) => !isSampleId(transfer.id))) return true;
-    if (goals.some((goal) => !isSampleId(goal.id))) return true;
-    if (autocuts.some((cut) => !isSampleId(cut.id))) return true;
-    const showingSample =
-      transactions.some((tx) => isSampleId(tx.id)) || wallets.some((wallet) => isSampleId(wallet.id));
-    if (showingSample) return false;
-    return monthlyBudget > 0 || Object.values(categoryLimits).some((amount) => amount > 0);
-  };
-
-  const loadSample = () => {
-    if (hasRealRecords()) {
-      notify("Sample data was not added because your own records are already saved.", "error");
-      return;
-    }
-    const sample = sampleWallets();
-    replaceTransactions(sampleTransactions());
-    replaceWallets(sample.wallets, sample.transfers);
-    replaceBudget(sampleBudget());
-    profile.updateProfile(sampleProfile());
-    setName(SAMPLE_NAME);
-    setEmail(SAMPLE_EMAIL);
-    void markSampleLoaded();
-    notify("Sample data loaded. Every sample row is named Sample.");
-  };
-
-  const removeSample = () => {
-    const nextTransactions = transactions.filter((tx) => !isSampleId(tx.id));
-    const nextWallets = wallets.filter((wallet) => !isSampleId(wallet.id));
-    const nextTransfers = transfers.filter((transfer) => !isSampleId(transfer.id));
-    const nextGoals = goals.filter((goal) => !isSampleId(goal.id));
-    const nextCuts = autocuts.filter((cut) => !isSampleId(cut.id));
-    replaceTransactions(nextTransactions);
-    replaceWallets(nextWallets, nextTransfers);
-    if (
-      nextTransactions.length === 0 &&
-      nextWallets.length === 0 &&
-      nextGoals.length === 0 &&
-      nextCuts.length === 0
-    ) {
-      clearBudgetData();
-    } else {
-      replaceBudget({
-        monthlyBudget,
-        categoryLimits,
-        monthPlans,
-        goals: nextGoals,
-        autocuts: nextCuts,
-      });
-    }
-    if (profile.name === SAMPLE_NAME && profile.email === SAMPLE_EMAIL) {
-      profile.updateProfile({
-        name: "",
-        displayName: "",
-        email: "",
-        phone: "",
-        city: "",
-      });
-      setName("");
-      setEmail("");
-    }
-    void markSampleDismissed();
-    notify("Sample rows removed. Your own records were left in place.");
   };
 
   const finishDelete = () => {
@@ -297,8 +418,6 @@ export default function SettingScreen() {
     });
     setName("");
     setEmail("");
-    settings.updateSettings({ accountCleared: true });
-    void markSampleDismissed();
     setDeleteOpen(false);
     setDeleteCode("");
     notify("Account data deleted.");
@@ -374,9 +493,73 @@ export default function SettingScreen() {
             </Pressable>
           </Section>
 
+          <Section label="BACKUPS">
+            <ThemedText style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>
+              Choose the Documents folder once. ExpenseTracker adds Documents/ExpenseTracker/Backups, which you can open in Samsung My Files. The daily file is written the next time you open the app. Android does not keep a backup timer running after the app closes, including when Samsung battery saving stops background work.
+            </ThemedText>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => void chooseFolder()}
+              style={[styles.save, { backgroundColor: colors.blue }]}
+            >
+              <ThemedText style={[styles.saveText, { color: colors.onAccent }]}>
+                {settings.backupFolderUri ? "Change Documents folder" : "Choose Documents folder"}
+              </ThemedText>
+            </Pressable>
+            <ThemedText style={{ color: colors.text }}>
+              Last successful backup: {settings.lastBackupOn || "None"}
+            </ThemedText>
+            <ThemedText style={{ color: colors.text }}>
+              Next backup:{" "}
+              {settings.backupFolderUri
+                ? settings.lastBackupOn === localDay()
+                  ? "Tomorrow, the next time you open the app."
+                  : "The next time you open the app."
+                : "Choose the Documents folder first."}
+            </ThemedText>
+            <ThemedText style={{ color: settings.lastBackupError ? colors.red : colors.muted }}>
+              Status: {settings.lastBackupError || (settings.lastBackupOn ? "Saved" : "Not saved yet")}
+            </ThemedText>
+            <View style={styles.exportRow}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={backupNow}
+                style={[styles.save, { backgroundColor: colors.green, flex: 1 }]}
+              >
+                <ThemedText style={[styles.saveText, { color: colors.onAccent }]}>
+                  Backup now
+                </ThemedText>
+              </Pressable>
+            </View>
+            {backupNote ? (
+              <ThemedText style={{ color: colors.red }}>{backupNote}</ThemedText>
+            ) : null}
+            {backupHistory.length === 0 ? (
+              <ThemedText style={{ color: colors.muted }}>No backup files yet.</ThemedText>
+            ) : (
+              backupHistory.map((item) => (
+                <Pressable
+                  key={item.uri}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Restore ${item.name}`}
+                  onPress={() => restoreListed(item)}
+                  style={[styles.save, { backgroundColor: colors.bgInner }]}
+                >
+                  <ThemedText style={{ color: colors.text, fontWeight: "700" }}>{item.name}</ThemedText>
+                  <ThemedText style={{ color: colors.muted }}>
+                    {item.automatic ? "Daily" : "Manual"} · {formatBytes(item.size)}
+                  </ThemedText>
+                </Pressable>
+              ))
+            )}
+          </Section>
+
           <Section label="DATA CONTROL">
             <ThemedText style={[styles.blockLabel, { color: colors.text }]}>
               Export transactions
+            </ThemedText>
+            <ThemedText style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>
+              On this phone, CSV files are saved in Documents/ExpenseTracker and manual JSON files are saved in Documents/ExpenseTracker/Backups. Daily backups are not replaced by these exports.
             </ThemedText>
             <View style={styles.exportRow}>
               <ExportButton
@@ -396,7 +579,7 @@ export default function SettingScreen() {
               Import a JSON backup
             </ThemedText>
             <ThemedText style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>
-              Choose an ExpenseTracker backup. You confirm whether it replaces your data or adds records that are not already saved. A copy of the current data is written before either choice.
+              Choose an ExpenseTracker backup. You confirm whether it replaces your data or adds records that are not already saved. The current data is saved in the app documents folder first, and nothing is replaced until that file is written.
             </ThemedText>
             <Pressable
               accessibilityRole="button"
@@ -438,33 +621,15 @@ export default function SettingScreen() {
                 </View>
               </View>
             ) : null}
-
-            <ThemedText style={[styles.blockLabel, { color: colors.text }]}>
-              Sample data
-            </ThemedText>
-            <ThemedText style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>
-              Sample rows are named Sample and cover all of 2026. They load only when you have no records of your own, and removing them does not delete those records.
-            </ThemedText>
-            <View style={styles.exportRow}>
-              <Pressable
-                accessibilityRole="button"
-                onPress={loadSample}
-                style={[styles.save, { backgroundColor: colors.green, flex: 1 }]}
-              >
-                <ThemedText style={[styles.saveText, { color: colors.onAccent }]}>
-                  Load sample
-                </ThemedText>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                onPress={removeSample}
-                style={[styles.save, { backgroundColor: colors.blue, flex: 1 }]}
-              >
-                <ThemedText style={[styles.saveText, { color: colors.onAccent }]}>
-                  Remove sample
-                </ThemedText>
-              </Pressable>
-            </View>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => void restoreRecovery()}
+              style={[styles.save, { backgroundColor: colors.bgInner }]}
+            >
+              <ThemedText style={[styles.saveText, { color: colors.text }]}>
+                Restore last backup
+              </ThemedText>
+            </Pressable>
 
             <View
               style={[
@@ -502,7 +667,7 @@ export default function SettingScreen() {
                 Delete account
               </ThemedText>
               <ThemedText style={{ color: colors.muted, lineHeight: 20 }}>
-                This permanently deletes your transactions, wallets, budgets, goals, and AutoCuts. Enter the confirmation code, then confirm again. Nothing is deleted if the code is wrong.
+                This deletes the data stored on this phone. The code only confirms that you meant to delete it. It is not a login, and there is no online account to check. Nothing is deleted if the code is wrong.
               </ThemedText>
               <TextField
                 value={deleteCode}
@@ -630,6 +795,12 @@ export default function SettingScreen() {
 
     </View>
   );
+}
+
+function formatBytes(size: number) {
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${Math.round(size / 102.4) / 10} KB`;
+  return `${Math.round(size / (1024 * 102.4)) / 10} MB`;
 }
 
 function Section({ label, children }: { label: string; children: ReactNode }) {

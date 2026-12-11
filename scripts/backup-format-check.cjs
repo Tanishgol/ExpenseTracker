@@ -17,6 +17,8 @@ Module._extensions[".ts"] = function (module, filename) {
 };
 
 const { parseBackup, transactionsToCsv, mergeBackup } = require(path.join(root, "src/utils/backup.ts"));
+const { backupsToRemove, automaticBackupName } = require(path.join(root, "src/utils/backup-files.ts"));
+const { isSampleId, isUntouchedSampleBudget } = require(path.join(root, "src/services/storage/legacy-sample.ts"));
 const { buildInsights, summarize, groupByCategory } = require(path.join(root, "src/utils/report.ts"));
 
 const wallet = {
@@ -99,4 +101,32 @@ if (!food || !food.detail.includes("100%")) throw new Error(`expected a calculat
 if (insights.some((item) => item.detail.includes("18%"))) throw new Error("hardcoded percent leaked");
 const totals = summarize(txs);
 if (totals.income !== 200 || totals.expenses !== 120) throw new Error("transfers were counted");
+const names = Array.from({ length: 32 }, (_, index) =>
+  automaticBackupName(`2026-03-${String(index + 1).padStart(2, "0")}`),
+);
+names.push("ExpenseTracker_Manual_2026-01-01_0900.json");
+const remove = backupsToRemove(names);
+if (remove.length !== 2) throw new Error(`expected 2 old backups to be removed, got ${remove.length}`);
+if (remove.some((name) => name.includes("Manual"))) throw new Error("manual backup was selected for deletion");
+if (backupsToRemove([automaticBackupName("2026-01-01")]).length !== 0) {
+  throw new Error("the only backup must be kept");
+}
+if (!isSampleId("sample-tx-0001") || isSampleId("rent-2026")) {
+  throw new Error("sample ids were not recognised");
+}
+const sampleLimits = {
+  Food: 720, Housing: 1900, Transportation: 280, Utilities: 360, Healthcare: 180,
+  Entertainment: 160, Shopping: 280, "Personal Care": 120, Education: 140, Other: 160,
+};
+const sampleBudget = {
+  monthlyBudget: 4200,
+  categoryLimits: sampleLimits,
+  monthPlans: { "2026-01": { monthlyBudget: 4200, categoryLimits: sampleLimits } },
+  goals: [{ id: "sample-goal-emergency" }],
+  autocuts: [{ id: "sample-cut-rent" }],
+};
+if (!isUntouchedSampleBudget(sampleBudget)) throw new Error("untouched sample budget was kept");
+if (isUntouchedSampleBudget({ ...sampleBudget, monthlyBudget: 1000, goals: [{ id: "goal-real" }] })) {
+  throw new Error("a changed budget was treated as sample data");
+}
 console.log("backup and insights ok");

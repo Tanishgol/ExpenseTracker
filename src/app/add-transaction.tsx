@@ -201,8 +201,7 @@ export default function AddTransactionScreen() {
       }
       resetForm();
       goBack();
-    } catch (error) {
-      console.error("Failed to save transaction", error);
+    } catch {
       showToast("Could not save this transaction. Please try again.", "error");
     } finally {
       submitting.current = false;

@@ -82,3 +82,49 @@ export function isLegacyProfileIdentity(profile: {
     profile.email === LEGACY_PROFILE_EMAIL
   );
 }
+
+export function isSampleId(id: string | undefined): boolean {
+  return typeof id === "string" && id.startsWith("sample-");
+}
+
+const SAMPLE_BUDGET = 4200;
+const SAMPLE_LIMITS: Record<string, number> = {
+  Food: 720,
+  Housing: 1900,
+  Transportation: 280,
+  Utilities: 360,
+  Healthcare: 180,
+  Entertainment: 160,
+  Shopping: 280,
+  "Personal Care": 120,
+  Education: 140,
+  Other: 160,
+};
+
+function sampleLimitsMatch(limits: Record<string, number> | undefined): boolean {
+  return EXPENSE_CATEGORIES.every(
+    (name) => (limits?.[name] ?? 0) === (SAMPLE_LIMITS[name] ?? 0),
+  );
+}
+
+/** The 2026 preview budget, including its copied month plans. A changed amount is kept. */
+export function isUntouchedSampleBudget(state: {
+  monthlyBudget?: number;
+  categoryLimits?: Record<string, number>;
+  monthPlans?: Record<string, { monthlyBudget?: number; categoryLimits?: Record<string, number> }>;
+  goals?: { id: string }[];
+  autocuts?: { id: string }[];
+}): boolean {
+  const goals = state.goals ?? [];
+  const autocuts = state.autocuts ?? [];
+  if (goals.length === 0 || !goals.every((goal) => isSampleId(goal.id))) return false;
+  if (!autocuts.every((item) => isSampleId(item.id))) return false;
+  if (state.monthlyBudget !== SAMPLE_BUDGET || !sampleLimitsMatch(state.categoryLimits)) return false;
+  const plans = Object.values(state.monthPlans ?? {});
+  return (
+    plans.length > 0 &&
+    plans.every(
+      (plan) => plan.monthlyBudget === SAMPLE_BUDGET && sampleLimitsMatch(plan.categoryLimits),
+    )
+  );
+}

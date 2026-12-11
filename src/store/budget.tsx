@@ -14,11 +14,12 @@ import { EXPENSE_CATEGORIES } from "@/constants/categories";
 import { STORAGE_KEYS } from "@/constants/storage";
 import {
   isLegacyBudgetAmounts,
+  isSampleId,
   isUntouchedLegacyBudget,
+  isUntouchedSampleBudget,
   withoutLegacyBudgetItems,
 } from "@/services/storage/legacy-sample";
 import { loadJson, saveJson } from "@/services/storage/persist";
-import { isSampleId, sampleBudget, sampleDecision } from "@/services/storage/sample-data";
 import { useTransactions } from "@/store/transactions";
 import { useWallets } from "@/store/wallets";
 import { currentMonthKey, monthKeyFromISO, todayISO } from "@/utils/dates";
@@ -166,11 +167,11 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    loadJson<BudgetState>(STORAGE_KEY).then(async (stored) => {
+    loadJson<BudgetState>(STORAGE_KEY).then((stored) => {
       if (cancelled) return;
       let next = emptyBudget();
       if (stored?.categoryLimits && stored.goals && stored.autocuts) {
-        if (!isUntouchedLegacyBudget(stored)) {
+        if (!isUntouchedLegacyBudget(stored) && !isUntouchedSampleBudget(stored)) {
           const cleaned = withoutLegacyBudgetItems(stored);
           const resetAmounts = isLegacyBudgetAmounts(stored);
           next = {
@@ -179,24 +180,12 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
               ? emptyLimits()
               : { ...emptyLimits(), ...cleaned.categoryLimits },
             monthPlans: cleaned.monthPlans ?? {},
-            goals: cleaned.goals,
-            autocuts: cleaned.autocuts,
+            goals: cleaned.goals.filter((goal) => !isSampleId(goal.id)),
+            autocuts: cleaned.autocuts.filter((cut) => !isSampleId(cut.id)),
           };
         }
       }
-      const decision = await sampleDecision();
-      if (cancelled) return;
-      const blank =
-        next.monthlyBudget === 0 &&
-        next.goals.length === 0 &&
-        next.autocuts.length === 0 &&
-        Object.values(next.categoryLimits).every((amount) => amount === 0);
-      const sampleRecords = next.goals.length + next.autocuts.length > 0;
-      const onlySample =
-        sampleRecords &&
-        next.goals.every((goal) => isSampleId(goal.id)) &&
-        next.autocuts.every((cut) => isSampleId(cut.id));
-      setState(decision === "seed" && (blank || onlySample) ? sampleBudget() : next);
+      setState(next);
       setReady(true);
     });
     return () => {

@@ -8,8 +8,7 @@ import {
 } from "react";
 
 import { STORAGE_KEYS } from "@/constants/storage";
-import { withoutLegacyTransactions } from "@/services/storage/legacy-sample";
-import { isSampleId, sampleDecision, sampleTransactions } from "@/services/storage/sample-data";
+import { isSampleId, withoutLegacyTransactions } from "@/services/storage/legacy-sample";
 import { loadJson, saveJson } from "@/services/storage/persist";
 import type {
   NewTransaction,
@@ -73,13 +72,14 @@ export function TransactionsProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    loadJson<TransactionRecord[]>(STORAGE_KEY).then(async (stored) => {
+    loadJson<TransactionRecord[]>(STORAGE_KEY).then((stored) => {
       if (cancelled) return;
       const cleaned = Array.isArray(stored) ? withoutLegacyTransactions(stored) : [];
-      const decision = await sampleDecision();
-      if (cancelled) return;
-      const onlySample = cleaned.length === 0 || cleaned.every((tx) => isSampleId(tx.id));
-      setTransactions(decision === "seed" && onlySample ? sampleTransactions() : cleaned);
+      setTransactions(
+        cleaned.filter(
+          (tx) => !isSampleId(tx.id) && !isSampleId(tx.recurringId) && !isSampleId(tx.transferId),
+        ),
+      );
       setReady(true);
     });
     return () => {
