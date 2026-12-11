@@ -1,32 +1,32 @@
 import { ThemedText } from "@/components/common/themed-text";
 import { DatePickerField } from "@/components/forms/DatePickerField";
 import { KeyboardField, KeyboardScrollView } from "@/components/forms/keyboard-scroll";
-import { useToast } from "@/components/ui/Toast";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
+import { useToast } from "@/components/ui/Toast";
 import { categoriesForType, type TransactionType } from "@/constants/categories";
 import { AppSpacing, BottomTabInset } from "@/constants/theme";
-import { useCurrency } from "@/hooks/use-currency";
 import { useAppColors } from "@/hooks/theme-preference";
-import { isValidISODate, todayISO } from "@/utils/dates";
-import { parseAmount, sanitizeAmount } from "@/utils/money";
+import { useCurrency } from "@/hooks/use-currency";
 import { useProfile } from "@/store/profile";
 import { useTransactions } from "@/store/transactions";
 import { useWallets } from "@/store/wallets";
+import { isValidISODate, todayISO } from "@/utils/dates";
+import { parseAmount, sanitizeAmount } from "@/utils/money";
 import { defaultWalletId } from "@/utils/wallets";
 import { router, useLocalSearchParams, type Href } from "expo-router";
 import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ComponentRef,
+    useCallback,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+    type ComponentRef,
 } from "react";
 import {
-  Pressable,
-  StyleSheet,
-  TextInput,
-  View,
+    Pressable,
+    StyleSheet,
+    TextInput,
+    View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 

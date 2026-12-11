@@ -2,8 +2,8 @@ import { ThemedText } from "@/components/common/themed-text";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { getBudgetColor } from "@/constants/theme";
-import { useCurrency } from "@/hooks/use-currency";
 import { useAppColors } from "@/hooks/theme-preference";
+import { useCurrency } from "@/hooks/use-currency";
 import { Pressable, StyleSheet, View } from "react-native";
 
 const NEAR_LIMIT = 80;

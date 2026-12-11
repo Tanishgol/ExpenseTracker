@@ -8,20 +8,40 @@ import {
   BottomTabInset,
 } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
+import {
+  isSampleId,
+  markSampleDismissed,
+  markSampleLoaded,
+  SAMPLE_EMAIL,
+  SAMPLE_NAME,
+  sampleBudget,
+  sampleProfile,
+  sampleTransactions,
+  sampleWallets,
+} from "@/services/storage/sample-data";
+import { pickJsonText, shareTextFile, writeCacheFile } from "@/services/storage/share-file";
 import { useBudget } from "@/store/budget";
 import { useProfile } from "@/store/profile";
 import { useSettings } from "@/store/settings";
+import { useTransactions } from "@/store/transactions";
+import { useWallets } from "@/store/wallets";
+import {
+  backupFilename,
+  mergeBackup,
+  parseBackup,
+  transactionsToCsv,
+  type BackupData,
+} from "@/utils/backup";
 import { CURRENCIES, type CurrencyCode } from "@/utils/currency";
 import { EMAIL_MAX, isValidEmail, NAME_MAX } from "@/utils/validation";
-import { useTransactions, type TransactionRecord } from "@/store/transactions";
-import { useWallets } from "@/store/wallets";
 import Constants from "expo-constants";
+import * as Crypto from "expo-crypto";
 import { useState, type ReactNode } from "react";
 import {
   Alert,
+  Modal,
   Pressable,
   ScrollView,
-  Share,
   StyleSheet,
   View,
 } from "react-native";
@@ -33,64 +53,24 @@ const ACCOUNT_EMAIL = "goltanish2@gmail.com";
 
 type Editor = "name" | "email" | "currency" | null;
 
-function csvCell(value: string | number) {
-  let text = String(value);
-  if (typeof value === "string" && /^[=+\-@]/.test(text)) text = `'${text}`;
-  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-}
-
-function buildCsv(
-  transactions: TransactionRecord[],
-  walletName: (id?: string) => string,
-) {
-  const rows = [...transactions].sort(
-    (a, b) =>
-      a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt),
-  );
-  return [
-    "Date,Type,Category,Title,Amount,Payment,Wallet,Description",
-    ...rows.map((tx) =>
-      [
-        tx.date,
-        tx.type,
-        tx.category,
-        tx.title,
-        tx.amount,
-        tx.paymentMethod ?? "",
-        walletName(tx.walletId),
-        tx.description,
-      ]
-        .map(csvCell)
-        .join(","),
-    ),
-  ].join("\n");
-}
-
-function confirmAction(
-  title: string,
-  message: string,
-  confirmLabel: string,
-  onConfirm: () => void,
-) {
-  if (typeof window !== "undefined" && typeof window.confirm === "function") {
-    if (window.confirm(`${title}\n\n${message}`)) onConfirm();
-    return;
-  }
-  Alert.alert(title, message, [
-    { text: "Cancel", style: "cancel" },
-    { text: confirmLabel, style: "destructive", onPress: onConfirm },
-  ]);
-}
+const DELETE_CODE_SHA256 = "3922d8ddcfc0c1e25e55989705786197eff65bbcb460590863b23562ac0dc79c";
 
 export default function SettingScreen() {
   const colors = useAppColors();
   const { showToast } = useToast();
   const profile = useProfile();
   const settings = useSettings();
-  const { transactions, clearAll } = useTransactions();
-  const { wallets, transfers, clearWallets } = useWallets();
-  const { monthlyBudget, categoryLimits, goals, autocuts, clearBudgetData } =
-    useBudget();
+  const { transactions, clearAll, replaceTransactions } = useTransactions();
+  const { wallets, transfers, clearWallets, replaceWallets } = useWallets();
+  const {
+    monthlyBudget,
+    categoryLimits,
+    monthPlans,
+    goals,
+    autocuts,
+    clearBudgetData,
+    replaceBudget,
+  } = useBudget();
 
   const [editor, setEditor] = useState<Editor>(null);
   const [name, setName] = useState(
@@ -103,6 +83,10 @@ export default function SettingScreen() {
   const [applied, setApplied] = useState(false);
   const [nameError, setNameError] = useState("");
   const [emailError, setEmailError] = useState("");
+  const [pendingImport, setPendingImport] = useState<BackupData | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteCode, setDeleteCode] = useState("");
+  const [deleteError, setDeleteError] = useState("");
 
   if (profile.ready && settings.ready && !applied) {
     const fallbackName = settings.accountCleared ? "" : ACCOUNT_NAME;
@@ -122,12 +106,23 @@ export default function SettingScreen() {
   const currencyLabel =
     CURRENCIES.find((item) => item.code === settings.currency)?.label ??
     "AUD ($)";
-  const shareText = async (title: string, message: string) => {
+  const currentBackup = (): BackupData => ({
+    app: "ExpenseTracker",
+    appVersion: version,
+    exportedAt: new Date().toISOString(),
+    transactions,
+    wallets,
+    transfers,
+    budget: { monthlyBudget, categoryLimits, monthPlans, goals, autocuts },
+    settings: { currency: settings.currency },
+  });
+
+  const shareFile = async (filename: string, contents: string, mimeType: string) => {
     try {
-      const result = await Share.share({ title, message });
-      if (result.action === Share.sharedAction) notify("Export shared.");
+      await shareTextFile(filename, contents, mimeType);
+      notify("Export ready to share.");
     } catch {
-      notify("Could not open the share sheet.", "error");
+      notify("Could not create the export file.", "error");
     }
   };
 
@@ -136,23 +131,58 @@ export default function SettingScreen() {
       notify("No transactions to export.", "error");
       return;
     }
-    void shareText(
-      "ExpenseTracker transactions",
-      buildCsv(transactions, (id) => wallets.find((wallet) => wallet.id === id)?.name ?? ""),
+    const names = new Map(wallets.map((wallet) => [wallet.id, wallet.name]));
+    void shareFile(
+      backupFilename("csv"),
+      transactionsToCsv(transactions, (id) => (id ? names.get(id) ?? "" : ""), settings.currency),
+      "text/csv",
     );
   };
 
   const exportJson = () => {
-    const backup = {
-      app: "ExpenseTracker",
-      appVersion: version,
-      exportedAt: new Date().toISOString(),
-      transactions,
-      budget: { monthlyBudget, categoryLimits, goals, autocuts },
-      wallets,
-      transfers,
-    };
-    void shareText("ExpenseTracker data", JSON.stringify(backup, null, 2));
+    void shareFile(
+      backupFilename("json"),
+      JSON.stringify(currentBackup(), null, 2),
+      "application/json",
+    );
+  };
+
+  const startImport = async () => {
+    try {
+      const text = await pickJsonText();
+      if (!text) return;
+      const parsed = parseBackup(text);
+      if ("error" in parsed) {
+        notify(parsed.error, "error");
+        return;
+      }
+      setPendingImport(parsed.backup);
+    } catch {
+      notify("Could not read that file.", "error");
+    }
+  };
+
+  const applyImport = async (mode: "replace" | "merge") => {
+    const incoming = pendingImport;
+    if (!incoming) return;
+    const snapshotName = `ExpenseTracker_Backup_before_import_${new Date().toISOString().slice(0, 10)}.json`;
+    try {
+      await writeCacheFile(snapshotName, JSON.stringify(currentBackup(), null, 2));
+    } catch {
+      notify("Import stopped because the current data could not be backed up.", "error");
+      return;
+    }
+    const next = mode === "merge" ? mergeBackup(currentBackup(), incoming).backup : incoming;
+    replaceTransactions(next.transactions);
+    replaceWallets(next.wallets, next.transfers);
+    replaceBudget(next.budget);
+    if (mode === "replace") settings.updateSettings({ currency: next.settings.currency });
+    setPendingImport(null);
+    notify(
+      mode === "merge"
+        ? `Imported records were added. Existing records were kept. A copy was saved as ${snapshotName}.`
+        : `Imported data replaced the current records. A copy was saved as ${snapshotName}.`,
+    );
   };
 
   const saveChanges = () => {
@@ -187,27 +217,109 @@ export default function SettingScreen() {
     notify("Changes saved.");
   };
 
-  const deleteAccount = () => {
-    confirmAction(
-      "Delete account?",
-      "This permanently deletes your transactions, wallets, budgets, goals, and AutoCuts. This cannot be undone.",
-      "Delete account",
-      () => {
-        clearAll();
-        clearBudgetData();
-        clearWallets();
-        profile.updateProfile({
-          name: "",
-          displayName: "",
-          email: "",
-          phone: "",
-          city: "",
-        });
-        setName("");
-        setEmail("");
-        settings.updateSettings({ accountCleared: true });
-        notify("Account data deleted.");
-      },
+  const hasRealRecords = () => {
+    if (transactions.some((tx) => !isSampleId(tx.id))) return true;
+    if (wallets.some((wallet) => !isSampleId(wallet.id))) return true;
+    if (transfers.some((transfer) => !isSampleId(transfer.id))) return true;
+    if (goals.some((goal) => !isSampleId(goal.id))) return true;
+    if (autocuts.some((cut) => !isSampleId(cut.id))) return true;
+    const showingSample =
+      transactions.some((tx) => isSampleId(tx.id)) || wallets.some((wallet) => isSampleId(wallet.id));
+    if (showingSample) return false;
+    return monthlyBudget > 0 || Object.values(categoryLimits).some((amount) => amount > 0);
+  };
+
+  const loadSample = () => {
+    if (hasRealRecords()) {
+      notify("Sample data was not added because your own records are already saved.", "error");
+      return;
+    }
+    const sample = sampleWallets();
+    replaceTransactions(sampleTransactions());
+    replaceWallets(sample.wallets, sample.transfers);
+    replaceBudget(sampleBudget());
+    profile.updateProfile(sampleProfile());
+    setName(SAMPLE_NAME);
+    setEmail(SAMPLE_EMAIL);
+    void markSampleLoaded();
+    notify("Sample data loaded. Every sample row is named Sample.");
+  };
+
+  const removeSample = () => {
+    const nextTransactions = transactions.filter((tx) => !isSampleId(tx.id));
+    const nextWallets = wallets.filter((wallet) => !isSampleId(wallet.id));
+    const nextTransfers = transfers.filter((transfer) => !isSampleId(transfer.id));
+    const nextGoals = goals.filter((goal) => !isSampleId(goal.id));
+    const nextCuts = autocuts.filter((cut) => !isSampleId(cut.id));
+    replaceTransactions(nextTransactions);
+    replaceWallets(nextWallets, nextTransfers);
+    if (
+      nextTransactions.length === 0 &&
+      nextWallets.length === 0 &&
+      nextGoals.length === 0 &&
+      nextCuts.length === 0
+    ) {
+      clearBudgetData();
+    } else {
+      replaceBudget({
+        monthlyBudget,
+        categoryLimits,
+        monthPlans,
+        goals: nextGoals,
+        autocuts: nextCuts,
+      });
+    }
+    if (profile.name === SAMPLE_NAME && profile.email === SAMPLE_EMAIL) {
+      profile.updateProfile({
+        name: "",
+        displayName: "",
+        email: "",
+        phone: "",
+        city: "",
+      });
+      setName("");
+      setEmail("");
+    }
+    void markSampleDismissed();
+    notify("Sample rows removed. Your own records were left in place.");
+  };
+
+  const finishDelete = () => {
+    clearAll();
+    clearBudgetData();
+    clearWallets();
+    profile.updateProfile({
+      name: "",
+      displayName: "",
+      email: "",
+      phone: "",
+      city: "",
+    });
+    setName("");
+    setEmail("");
+    settings.updateSettings({ accountCleared: true });
+    void markSampleDismissed();
+    setDeleteOpen(false);
+    setDeleteCode("");
+    notify("Account data deleted.");
+  };
+
+  const submitDeleteCode = async () => {
+    const digest = await Crypto.digestStringAsync(
+      Crypto.CryptoDigestAlgorithm.SHA256,
+      deleteCode.trim(),
+    );
+    if (digest !== DELETE_CODE_SHA256) {
+      setDeleteError("That code is not correct. Nothing was deleted.");
+      return;
+    }
+    Alert.alert(
+      "Delete everything?",
+      "This permanently deletes your transactions, wallets, budgets, goals, and AutoCuts.",
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Delete account", style: "destructive", onPress: finishDelete },
+      ],
     );
   };
 
@@ -280,6 +392,79 @@ export default function SettingScreen() {
                 onPress={exportJson}
               />
             </View>
+            <ThemedText style={[styles.blockLabel, { color: colors.text }]}>
+              Import a JSON backup
+            </ThemedText>
+            <ThemedText style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>
+              Choose an ExpenseTracker backup. You confirm whether it replaces your data or adds records that are not already saved. A copy of the current data is written before either choice.
+            </ThemedText>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => void startImport()}
+              style={[styles.save, { backgroundColor: colors.blue }]}
+            >
+              <ThemedText style={[styles.saveText, { color: colors.onAccent }]}>
+                Import data
+              </ThemedText>
+            </Pressable>
+            {pendingImport ? (
+              <View style={{ gap: 8 }}>
+                <ThemedText style={{ color: colors.text, fontWeight: "700" }}>
+                  {pendingImport.transactions.length} transactions, {pendingImport.wallets.length} wallets, {pendingImport.budget.goals.length} goals
+                  {pendingImport.appVersion ? ` · version ${pendingImport.appVersion}` : ""}
+                </ThemedText>
+                <View style={styles.exportRow}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => void applyImport("merge")}
+                    style={[styles.save, { backgroundColor: colors.green, flex: 1 }]}
+                  >
+                    <ThemedText style={[styles.saveText, { color: colors.onAccent }]}>Merge</ThemedText>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => void applyImport("replace")}
+                    style={[styles.save, { backgroundColor: colors.red, flex: 1 }]}
+                  >
+                    <ThemedText style={[styles.saveText, { color: colors.onAccent }]}>Replace</ThemedText>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setPendingImport(null)}
+                    style={[styles.save, { backgroundColor: colors.bgInner, flex: 1 }]}
+                  >
+                    <ThemedText style={[styles.saveText, { color: colors.text }]}>Cancel</ThemedText>
+                  </Pressable>
+                </View>
+              </View>
+            ) : null}
+
+            <ThemedText style={[styles.blockLabel, { color: colors.text }]}>
+              Sample data
+            </ThemedText>
+            <ThemedText style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>
+              Sample rows are named Sample and cover all of 2026. They load only when you have no records of your own, and removing them does not delete those records.
+            </ThemedText>
+            <View style={styles.exportRow}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={loadSample}
+                style={[styles.save, { backgroundColor: colors.green, flex: 1 }]}
+              >
+                <ThemedText style={[styles.saveText, { color: colors.onAccent }]}>
+                  Load sample
+                </ThemedText>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                onPress={removeSample}
+                style={[styles.save, { backgroundColor: colors.blue, flex: 1 }]}
+              >
+                <ThemedText style={[styles.saveText, { color: colors.onAccent }]}>
+                  Remove sample
+                </ThemedText>
+              </Pressable>
+            </View>
 
             <View
               style={[
@@ -295,7 +480,11 @@ export default function SettingScreen() {
               </View>
               <Pressable
                 accessibilityRole="button"
-                onPress={deleteAccount}
+                onPress={() => {
+                  setDeleteCode("");
+                  setDeleteError("");
+                  setDeleteOpen(true);
+                }}
                 style={[styles.delete, { borderColor: colors.red }]}
               >
                 <TrashIcon color={colors.red} />
@@ -306,6 +495,42 @@ export default function SettingScreen() {
             </View>
           </Section>
         </ScrollView>
+        <Modal visible={deleteOpen} transparent animationType="fade" onRequestClose={() => setDeleteOpen(false)}>
+          <View style={[styles.page, { backgroundColor: colors.overlay, justifyContent: "center", padding: 20 }]}>
+            <View style={{ backgroundColor: colors.bgCard, borderRadius: 16, padding: 16, gap: 12 }}>
+              <ThemedText style={[styles.title, { color: colors.text, fontSize: 22 }]}>
+                Delete account
+              </ThemedText>
+              <ThemedText style={{ color: colors.muted, lineHeight: 20 }}>
+                This permanently deletes your transactions, wallets, budgets, goals, and AutoCuts. Enter the confirmation code, then confirm again. Nothing is deleted if the code is wrong.
+              </ThemedText>
+              <TextField
+                value={deleteCode}
+                onChange={(value) => {
+                  setDeleteCode(value);
+                  setDeleteError("");
+                }}
+                placeholder="Confirmation code"
+                keyboard="number"
+                error={Boolean(deleteError)}
+                accessibilityLabel="Confirmation code"
+              />
+              {deleteError ? (
+                <ThemedText style={{ color: colors.red }}>{deleteError}</ThemedText>
+              ) : null}
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => void submitDeleteCode()}
+                style={[styles.delete, { borderColor: colors.red }]}
+              >
+                <ThemedText style={{ color: colors.red, fontWeight: "700" }}>Continue</ThemedText>
+              </Pressable>
+              <Pressable accessibilityRole="button" onPress={() => setDeleteOpen(false)}>
+                <ThemedText style={{ color: colors.muted, textAlign: "center" }}>Cancel</ThemedText>
+              </Pressable>
+            </View>
+          </View>
+        </Modal>
       </SafeAreaView>
 
       <FormSheet

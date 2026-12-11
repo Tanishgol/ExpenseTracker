@@ -1,15 +1,15 @@
 import { DarkTheme, DefaultTheme, ThemeProvider } from "expo-router";
-import { StatusBar } from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
+import { StatusBar } from "expo-status-bar";
 import { View } from "react-native";
 
 import { AnimatedSplashOverlay } from "@/components/layout/animated-icon";
 import AppTabs from "@/components/layout/app-tabs";
 import { ToastProvider } from "@/components/ui/Toast";
 import {
-  ThemePreferenceProvider,
-  useAppColors,
-  useThemePreference,
+    ThemePreferenceProvider,
+    useAppColors,
+    useThemePreference,
 } from "@/hooks/theme-preference";
 import { BudgetProvider, useBudget } from "@/store/budget";
 import { ProfileProvider, useProfile } from "@/store/profile";

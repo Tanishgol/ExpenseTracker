@@ -166,6 +166,7 @@ export default function WalletDetailScreen() {
             </ThemedText>
           ) : (
             history.map((tx) => {
+              const transfer = isTransfer(tx);
               const incoming = tx.type === "income";
               return (
                 <View
@@ -188,7 +189,7 @@ export default function WalletDetailScreen() {
                   <View style={styles.rowSide}>
                     <ThemedText
                       style={{
-                        color: incoming ? colors.green : colors.red,
+                        color: transfer ? colors.blue : incoming ? colors.green : colors.red,
                         fontWeight: "800",
                       }}
                     >

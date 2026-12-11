@@ -1,22 +1,23 @@
 import {
-  createContext,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
+    createContext,
+    useContext,
+    useEffect,
+    useMemo,
+    useState,
+    type ReactNode,
 } from "react";
 
 import { STORAGE_KEYS } from "@/constants/storage";
 import { loadJson, saveJson } from "@/services/storage/persist";
+import { isSampleId, sampleDecision, sampleWallets } from "@/services/storage/sample-data";
 import { useTransactions } from "@/store/transactions";
 import {
-  WALLET_COLOR_CHOICES,
-  WALLET_TYPES,
-  type TransferRecord,
-  type WalletDraft,
-  type WalletRecord,
-  type WalletType,
+    WALLET_COLOR_CHOICES,
+    WALLET_TYPES,
+    type TransferRecord,
+    type WalletDraft,
+    type WalletRecord,
+    type WalletType,
 } from "@/types/wallet";
 import { isCurrencyCode, type CurrencyCode } from "@/utils/currency";
 import { walletBalance } from "@/utils/wallets";
@@ -44,6 +45,7 @@ type WalletsValue = {
   }) => void;
   removeTransfer: (id: string) => void;
   clearWallets: () => void;
+  replaceWallets: (wallets: WalletRecord[], transfers: TransferRecord[]) => void;
 };
 
 const STORAGE_KEY = STORAGE_KEYS.wallets;
@@ -117,24 +119,33 @@ export function WalletProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    loadJson<WalletStore>(STORAGE_KEY).then((stored) => {
+    loadJson<WalletStore>(STORAGE_KEY).then(async (stored) => {
       if (cancelled) return;
-      setWallets(
-        Array.isArray(stored?.wallets)
-          ? stored.wallets.flatMap((item) => {
-              const wallet = normalizeWallet(item);
-              return wallet ? [wallet] : [];
-            })
-          : [],
-      );
-      setTransfers(
-        Array.isArray(stored?.transfers)
-          ? stored.transfers.flatMap((item) => {
-              const transfer = normalizeTransfer(item);
-              return transfer ? [transfer] : [];
-            })
-          : [],
-      );
+      const loadedWallets = Array.isArray(stored?.wallets)
+        ? stored.wallets.flatMap((item) => {
+            const wallet = normalizeWallet(item);
+            return wallet ? [wallet] : [];
+          })
+        : [];
+      const loadedTransfers = Array.isArray(stored?.transfers)
+        ? stored.transfers.flatMap((item) => {
+            const transfer = normalizeTransfer(item);
+            return transfer ? [transfer] : [];
+          })
+        : [];
+      const decision = await sampleDecision();
+      if (cancelled) return;
+      const onlySample =
+        loadedWallets.every((wallet) => isSampleId(wallet.id)) &&
+        loadedTransfers.every((transfer) => isSampleId(transfer.id));
+      if (decision === "seed" && (loadedWallets.length === 0 || onlySample)) {
+        const sample = sampleWallets();
+        setWallets(sample.wallets);
+        setTransfers(sample.transfers);
+      } else {
+        setWallets(loadedWallets);
+        setTransfers(loadedTransfers);
+      }
       setReady(true);
     });
     return () => {
@@ -265,6 +276,10 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       clearWallets: () => {
         setWallets([]);
         setTransfers([]);
+      },
+      replaceWallets: (nextWallets, nextTransfers) => {
+        setWallets(ensureDefault(nextWallets));
+        setTransfers(nextTransfers);
       },
     };
   }, [ready, transactionsApi, transfers, wallets]);

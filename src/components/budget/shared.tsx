@@ -1,14 +1,14 @@
-import {
-  StyleSheet,
-  TouchableOpacity,
-  View,
-  type TextInputProps,
-} from "react-native";
-import { KeyboardField } from "@/components/forms/keyboard-scroll";
 import { ThemedText } from "@/components/common/themed-text";
-import { useAppColors } from "@/hooks/theme-preference";
+import { KeyboardField } from "@/components/forms/keyboard-scroll";
 import { colorWithAlpha } from "@/constants/theme";
-import { sanitizeAmount, budgetStatus, type BudgetStatus } from "@/utils/money";
+import { useAppColors } from "@/hooks/theme-preference";
+import { budgetStatus, sanitizeAmount, type BudgetStatus } from "@/utils/money";
+import {
+    StyleSheet,
+    TouchableOpacity,
+    View,
+    type TextInputProps,
+} from "react-native";
 
 export function StatusChip({ percent }: { percent: number }) {
   const colors = useAppColors();
@@ -158,6 +158,7 @@ export function TextField({
   keyboard?: TextKeyboard;
   maxLength?: number;
   autoCapitalize?: TextInputProps["autoCapitalize"];
+  secureTextEntry?: boolean;
   returnKeyType?: TextInputProps["returnKeyType"];
   onSubmitEditing?: TextInputProps["onSubmitEditing"];
   accessibilityLabel?: string;

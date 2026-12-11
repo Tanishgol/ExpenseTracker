@@ -1,11 +1,11 @@
-import { useMemo } from "react";
 import { useSettings } from "@/store/settings";
 import {
-  currencyByCode,
-  formatCompactCurrency,
-  formatCurrency,
-  type CurrencySpec,
+    currencyByCode,
+    formatCompactCurrency,
+    formatCurrency,
+    type CurrencySpec,
 } from "@/utils/currency";
+import { useMemo } from "react";
 
 export function useCurrency() {
   const { currency } = useSettings();

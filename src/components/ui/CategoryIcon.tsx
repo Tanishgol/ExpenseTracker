@@ -130,6 +130,29 @@ function EntertainmentIcon({ color, size }: IconProps) {
   );
 }
 
+function TransferIcon({ color, size, incoming }: IconProps & { incoming?: boolean }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M3.5 9.5h11M14.5 9.5 12 7m2.5 2.5L12 12"
+        stroke={color}
+        strokeWidth={1.8}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        opacity={incoming ? 0.35 : 1}
+      />
+      <Path
+        d="M20.5 14.5h-11M9.5 14.5 12 12m-2.5 2.5L12 17"
+        stroke={color}
+        strokeWidth={1.8}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        opacity={incoming ? 1 : 0.35}
+      />
+    </Svg>
+  );
+}
+
 function OtherIcon({ color, size }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
@@ -226,17 +249,19 @@ export function CategoryIcon({
   size = 18,
   boxSize = 36,
   shape = "rounded",
+  incoming = false,
 }: {
   category: string;
   size?: number;
   boxSize?: number;
   shape?: "rounded" | "circle";
+  incoming?: boolean;
 }) {
   const colors = useAppColors();
   const color = getCategoryColor(category, colors);
-  const Icon =
-    ICONS[category] ?? (isIncomeCategory(category) ? IncomeIcon : OtherIcon);
+  const Icon = ICONS[category] ?? (isIncomeCategory(category) ? IncomeIcon : OtherIcon);
   const circle = shape === "circle";
+  const ink = circle ? "#ffffff" : color;
 
   return (
     <View
@@ -250,7 +275,11 @@ export function CategoryIcon({
         },
       ]}
     >
-      <Icon color={circle ? "#ffffff" : color} size={size} />
+      {category === "Transfer" ? (
+        <TransferIcon color={ink} size={size} incoming={incoming} />
+      ) : (
+        <Icon color={ink} size={size} />
+      )}
     </View>
   );
 }

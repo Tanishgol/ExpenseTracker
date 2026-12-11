@@ -94,6 +94,7 @@ export function SavingGoalsSection() {
   const [contribAmount, setContribAmount] = useState("");
   const [contribError, setContribError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [attentionOpen, setAttentionOpen] = useState(false);
 
   const rows: Row[] = goals.map((goal) => ({
     goal,
@@ -363,10 +364,20 @@ export function SavingGoalsSection() {
           {/* Needs attention */}
           {attention.length > 0 ? (
             <View style={styles.attention}>
-              <ThemedText style={[styles.heading, { color: colors.text }]}>
-                Needs attention
-              </ThemedText>
-              <View style={styles.attentionRow}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ expanded: attentionOpen }}
+                onPress={() => setAttentionOpen((open) => !open)}
+                style={styles.listHeader}
+              >
+                <ThemedText style={[styles.heading, { color: colors.text }]}>
+                  Needs attention · {attention.length}
+                </ThemedText>
+                <ThemedText style={{ color: colors.muted, fontWeight: "700" }}>
+                  {attentionOpen ? "Hide" : "Show"}
+                </ThemedText>
+              </Pressable>
+              {attentionOpen ? <View style={styles.attentionRow}>
                 {attention.map((r) => {
                   const tone =
                     r.status === "overdue" ? colors.red : colors.orange;
@@ -395,7 +406,7 @@ export function SavingGoalsSection() {
                     </Pressable>
                   );
                 })}
-              </View>
+              </View> : null}
             </View>
           ) : null}
 

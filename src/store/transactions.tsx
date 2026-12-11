@@ -8,22 +8,23 @@ import {
 } from "react";
 
 import { STORAGE_KEYS } from "@/constants/storage";
-import { formatDisplayDate } from "@/utils/dates";
-import { loadJson, saveJson } from "@/services/storage/persist";
 import { withoutLegacyTransactions } from "@/services/storage/legacy-sample";
+import { isSampleId, sampleDecision, sampleTransactions } from "@/services/storage/sample-data";
+import { loadJson, saveJson } from "@/services/storage/persist";
 import type {
   NewTransaction,
   TransactionItem,
   TransactionRecord,
   TransactionType,
 } from "@/types/transaction";
+import { formatDisplayDate } from "@/utils/dates";
 import { summarize } from "@/utils/report";
 
 export type {
   NewTransaction,
   TransactionItem,
   TransactionRecord,
-  TransactionType,
+  TransactionType
 };
 
 type TransactionsValue = {
@@ -35,6 +36,7 @@ type TransactionsValue = {
   removeTransaction: (id: string) => void;
   removeTransferTransactions: (transferId: string) => void;
   clearAll: () => void;
+  replaceTransactions: (records: TransactionRecord[]) => void;
   totals: {
     income: number;
     expenses: number;
@@ -71,13 +73,13 @@ export function TransactionsProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    loadJson<TransactionRecord[]>(STORAGE_KEY).then((stored) => {
+    loadJson<TransactionRecord[]>(STORAGE_KEY).then(async (stored) => {
       if (cancelled) return;
-      if (Array.isArray(stored)) {
-        setTransactions(withoutLegacyTransactions(stored));
-      } else {
-        setTransactions([]);
-      }
+      const cleaned = Array.isArray(stored) ? withoutLegacyTransactions(stored) : [];
+      const decision = await sampleDecision();
+      if (cancelled) return;
+      const onlySample = cleaned.length === 0 || cleaned.every((tx) => isSampleId(tx.id));
+      setTransactions(decision === "seed" && onlySample ? sampleTransactions() : cleaned);
       setReady(true);
     });
     return () => {
@@ -164,6 +166,7 @@ export function TransactionsProvider({ children }: { children: ReactNode }) {
         );
       },
       clearAll: () => setTransactions([]),
+      replaceTransactions: (records) => setTransactions(records),
       totals: {
         income,
         expenses,

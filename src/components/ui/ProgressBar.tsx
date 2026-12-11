@@ -1,6 +1,6 @@
-import { View, StyleSheet } from "react-native";
 import { AppRadius } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
+import { StyleSheet, View } from "react-native";
 
 export function ProgressBar({
   percentage,

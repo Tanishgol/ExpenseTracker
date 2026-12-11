@@ -1,23 +1,24 @@
 import {
-    createContext,
-    useCallback,
-    useContext,
-    useEffect,
-    useMemo,
-    useRef,
-    useState,
-    type ReactNode,
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
 } from "react";
 import { AppState } from "react-native";
 
 import { EXPENSE_CATEGORIES } from "@/constants/categories";
 import { STORAGE_KEYS } from "@/constants/storage";
 import {
-    isLegacyBudgetAmounts,
-    isUntouchedLegacyBudget,
-    withoutLegacyBudgetItems,
+  isLegacyBudgetAmounts,
+  isUntouchedLegacyBudget,
+  withoutLegacyBudgetItems,
 } from "@/services/storage/legacy-sample";
 import { loadJson, saveJson } from "@/services/storage/persist";
+import { isSampleId, sampleBudget, sampleDecision } from "@/services/storage/sample-data";
 import { useTransactions } from "@/store/transactions";
 import { useWallets } from "@/store/wallets";
 import { currentMonthKey, monthKeyFromISO, todayISO } from "@/utils/dates";
@@ -74,6 +75,7 @@ type BudgetValue = BudgetState & {
   setCategoryLimit: (category: string, amount: number, monthKey?: string) => void;
   copyInheritedLimits: (monthKey: string) => void;
   clearBudgetData: () => void;
+  replaceBudget: (next: BudgetState) => void;
   addGoal: (input: Omit<SavingGoal, "id" | "contributions" | "savedAmount"> & { savedAmount: number }) => void;
   updateGoal: (id: string, patch: Partial<Omit<SavingGoal, "id" | "contributions">>) => void;
   deleteGoal: (id: string) => void;
@@ -164,15 +166,14 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    loadJson<BudgetState>(STORAGE_KEY).then((stored) => {
+    loadJson<BudgetState>(STORAGE_KEY).then(async (stored) => {
       if (cancelled) return;
+      let next = emptyBudget();
       if (stored?.categoryLimits && stored.goals && stored.autocuts) {
-        if (isUntouchedLegacyBudget(stored)) {
-          setState(emptyBudget());
-        } else {
+        if (!isUntouchedLegacyBudget(stored)) {
           const cleaned = withoutLegacyBudgetItems(stored);
           const resetAmounts = isLegacyBudgetAmounts(stored);
-          setState({
+          next = {
             monthlyBudget: resetAmounts ? 0 : (cleaned.monthlyBudget ?? 0),
             categoryLimits: resetAmounts
               ? emptyLimits()
@@ -180,11 +181,22 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
             monthPlans: cleaned.monthPlans ?? {},
             goals: cleaned.goals,
             autocuts: cleaned.autocuts,
-          });
+          };
         }
-      } else {
-        setState(emptyBudget());
       }
+      const decision = await sampleDecision();
+      if (cancelled) return;
+      const blank =
+        next.monthlyBudget === 0 &&
+        next.goals.length === 0 &&
+        next.autocuts.length === 0 &&
+        Object.values(next.categoryLimits).every((amount) => amount === 0);
+      const sampleRecords = next.goals.length + next.autocuts.length > 0;
+      const onlySample =
+        sampleRecords &&
+        next.goals.every((goal) => isSampleId(goal.id)) &&
+        next.autocuts.every((cut) => isSampleId(cut.id));
+      setState(decision === "seed" && (blank || onlySample) ? sampleBudget() : next);
       setReady(true);
     });
     return () => {
@@ -280,6 +292,7 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
           return writeMonthPlan(current, monthKey, plan);
         }),
       clearBudgetData: () => setState(emptyBudget()),
+      replaceBudget: (next) => setState(next),
       addGoal: (input) =>
         setState((current) => ({
           ...current,

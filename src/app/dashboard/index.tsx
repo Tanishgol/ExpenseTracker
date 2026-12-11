@@ -6,23 +6,23 @@ import { MonthlyBalanceChart } from "@/components/ui/MonthlyBalanceChart";
 import { StatCard } from "@/components/ui/StatCard";
 import { TransactionRow } from "@/components/ui/TransactionRow";
 import { AppSpacing, BottomTabInset } from "@/constants/theme";
-import { useCurrency } from "@/hooks/use-currency";
 import { useAppColors } from "@/hooks/theme-preference";
-import { currentMonthKey, shiftMonthKey } from "@/utils/dates";
+import { useCurrency } from "@/hooks/use-currency";
 import { useMonthlyBudget } from "@/store/budget";
 import { useDisplayAmount, useProfile } from "@/store/profile";
 import { useTransactions } from "@/store/transactions";
 import { useWallets } from "@/store/wallets";
+import { currentMonthKey, shiftMonthKey } from "@/utils/dates";
 import { summarizeWallets } from "@/utils/wallets";
 import { router, type Href } from "expo-router";
 import { useState } from "react";
 import {
-  ScrollView,
-  StyleSheet,
-  Pressable,
-  TouchableOpacity,
-  useWindowDimensions,
-  View,
+    Pressable,
+    ScrollView,
+    StyleSheet,
+    TouchableOpacity,
+    useWindowDimensions,
+    View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Svg, { Circle, Path } from "react-native-svg";
@@ -354,6 +354,7 @@ export default function HomeScreen() {
                 </View>
                 {recent.map((tx) => {
                   const isIncome = tx.amount > 0;
+                  const transfer = tx.category === "Transfer";
                   return (
                     <View
                       key={tx.id ?? `${tx.name}-${tx.date}`}
@@ -366,6 +367,7 @@ export default function HomeScreen() {
                       <View style={[styles.colTitle, styles.tableTitleCell]}>
                         <CategoryIcon
                           category={tx.category}
+                          incoming={isIncome}
                           size={14}
                           boxSize={28}
                         />
@@ -412,7 +414,7 @@ export default function HomeScreen() {
                           styles.tableCell,
                           styles.colAmount,
                           {
-                            color: isIncome ? colors.green : colors.red,
+                            color: transfer ? colors.blue : isIncome ? colors.green : colors.red,
                           },
                         ]}
                       >

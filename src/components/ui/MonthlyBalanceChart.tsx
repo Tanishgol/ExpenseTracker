@@ -1,26 +1,26 @@
 import { ThemedText } from "@/components/common/themed-text";
-import { useCurrency } from "@/hooks/use-currency";
 import { useAppColors } from "@/hooks/theme-preference";
+import { useCurrency } from "@/hooks/use-currency";
 import { useDisplayAmount } from "@/store/profile";
 import { useTransactions } from "@/store/transactions";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  AppState,
-  type LayoutChangeEvent,
-  Pressable,
-  StyleSheet,
-  View,
+    AppState,
+    type LayoutChangeEvent,
+    Pressable,
+    StyleSheet,
+    View,
 } from "react-native";
 import Svg, {
-  Circle,
-  Defs,
-  Line,
-  LinearGradient,
-  Path,
-  Polyline,
-  Rect,
-  Stop,
-  Text as SvgText,
+    Circle,
+    Defs,
+    Line,
+    LinearGradient,
+    Path,
+    Polyline,
+    Rect,
+    Stop,
+    Text as SvgText,
 } from "react-native-svg";
 
 const MONTHS = [

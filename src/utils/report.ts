@@ -99,61 +99,123 @@ export type ReportInsight = {
   tone: "ok" | "warn" | "info";
 };
 
-export function buildInsights(
-  current: ReturnType<typeof summarize>,
-  expensesByCategory: { name: string; amount: number }[],
-  dailySpendLabel: string,
-  recurringShare: number,
-): ReportInsight[] {
-  const insights: ReportInsight[] = [];
+export type InsightInput = {
+  periodLabel: string;
+  priorLabel: string | null;
+  current: ReturnType<typeof summarize>;
+  previous: ReturnType<typeof summarize> | null;
+  currentCategories: { name: string; amount: number }[];
+  previousCategories: { name: string; amount: number }[];
+  recurringExpense: number;
+  budgetLimit: number;
+  budgetSpent: number | null;
+  format: (value: number) => string;
+};
 
+function roundPercent(value: number) {
+  return Math.round(value);
+}
+
+export function buildInsights(input: InsightInput): ReportInsight[] {
+  const { current, previous, periodLabel, priorLabel, format } = input;
   if (current.count === 0) {
     return [
       {
-        title: "No activity in this period",
-        detail: "Add transactions to see spending patterns and savings insights.",
+        title: "Not enough activity",
+        detail: `${periodLabel} has no income or expenses to analyse. Transfers are excluded.`,
         tone: "info",
       },
     ];
   }
 
-  if (current.net >= 0) {
-    insights.push({
-      title: "You stayed in the green",
-      detail: `Net surplus is ${Math.round(current.savingsRate)}% of income.`,
-      tone: "ok",
+  const insights: ReportInsight[] = [];
+  const seen = new Set<string>();
+  const push = (item: ReportInsight) => {
+    if (seen.has(item.title)) return;
+    seen.add(item.title);
+    insights.push(item);
+  };
+
+  if (current.income > 0) {
+    const rate = roundPercent(current.savingsRate);
+    push({
+      title: rate >= 0 ? "Savings rate" : "Spending was ahead of income",
+      detail: `The savings rate is ${rate}% for ${periodLabel}. It is (income ${format(current.income)} − expenses ${format(current.expenses)}) ÷ income. Transfers are excluded.`,
+      tone: rate >= 0 ? "ok" : "warn",
     });
-  } else {
-    insights.push({
-      title: "Spending exceeded income",
-      detail: "Open Spending to see the largest categories.",
+  } else if (current.expenses > 0) {
+    push({
+      title: "No income in this period",
+      detail: `Expenses were ${format(current.expenses)} in ${periodLabel} and income was 0, so a savings rate is not calculated.`,
       tone: "warn",
     });
   }
 
-  const top = expensesByCategory[0];
-  if (top && current.expenses > 0) {
-    const share = Math.round((top.amount / current.expenses) * 100);
-    insights.push({
-      title: `${top.name} is your largest expense`,
-      detail: `${share}% of spending this period went to ${top.name}.`,
-      tone: share >= 40 ? "warn" : "info",
-    });
-  }
-
-  insights.push({
-    title: "Average daily spend",
-    detail: `About ${dailySpendLabel} per day in this period.`,
-    tone: "info",
-  });
-
-  if (recurringShare >= 15) {
-    insights.push({
-      title: "Subscriptions are a meaningful slice",
-      detail: `${Math.round(recurringShare)}% of expenses came from AutoCut or other recurring items.`,
+  if (previous && priorLabel && previous.expenses > 0) {
+    const change = percentChange(current.expenses, previous.expenses);
+    if (change != null && Math.abs(change) >= 1) {
+      const direction = change > 0 ? "increased" : "decreased";
+      push({
+        title: "Spending compared with the previous period",
+        detail: `Expenses ${direction} by ${roundPercent(Math.abs(change))}% compared with ${priorLabel}. ${periodLabel} was ${format(current.expenses)}; ${priorLabel} was ${format(previous.expenses)}.`,
+        tone: change >= 10 ? "warn" : "info",
+      });
+    }
+  } else if (!previous || previous.count === 0) {
+    push({
+      title: "No earlier period to compare",
+      detail: `There is no earlier income or spending to compare with ${periodLabel}.`,
       tone: "info",
     });
   }
 
-  return insights;
+  const earlier = new Map(input.previousCategories.map((item) => [item.name, item.amount]));
+  let biggest: { name: string; change: number; current: number; previous: number } | null = null;
+  for (const category of input.currentCategories) {
+    const before = earlier.get(category.name) ?? 0;
+    if (before <= 0) continue;
+    const change = percentChange(category.amount, before);
+    if (change == null || Math.abs(change) < 15) continue;
+    if (!biggest || Math.abs(change) > Math.abs(biggest.change)) {
+      biggest = { name: category.name, change, current: category.amount, previous: before };
+    }
+  }
+  if (biggest && priorLabel) {
+    const direction = biggest.change > 0 ? "increased" : "decreased";
+    push({
+      title: `${biggest.name} changed the most`,
+      detail: `${biggest.name} ${direction} by ${roundPercent(Math.abs(biggest.change))}% compared with ${priorLabel}. ${periodLabel} was ${format(biggest.current)}; ${priorLabel} was ${format(biggest.previous)}.`,
+      tone: biggest.change > 0 ? "warn" : "ok",
+    });
+  }
+
+  const top = input.currentCategories[0];
+  if (top && current.expenses > 0) {
+    const share = roundPercent((top.amount / current.expenses) * 100);
+    push({
+      title: `${top.name} is the largest expense`,
+      detail: `${top.name} was ${format(top.amount)}, which is ${share}% of expenses in ${periodLabel}.`,
+      tone: share >= 40 ? "warn" : "info",
+    });
+  }
+
+  if (input.budgetLimit > 0 && input.budgetSpent != null) {
+    const used = roundPercent((input.budgetSpent / input.budgetLimit) * 100);
+    push({
+      title: "Budget use this month",
+      detail: `${format(input.budgetSpent)} of the ${format(input.budgetLimit)} limit is used (${used}%). A limit of 0 is not treated as a budget.`,
+      tone: used > 100 ? "warn" : "info",
+    });
+  }
+
+  if (current.expenses > 0 && input.recurringExpense > 0) {
+    const share = roundPercent((input.recurringExpense / current.expenses) * 100);
+    push({
+      title: "Recurring expenses",
+      detail: `${format(input.recurringExpense)} (${share}% of expenses) in ${periodLabel} is linked to an AutoCut. This is recorded history, not a forecast.`,
+      tone: "info",
+    });
+  }
+
+  return insights.slice(0, 6);
 }

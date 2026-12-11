@@ -1,19 +1,19 @@
-import { useState } from "react";
-import {
-  Modal,
-  Pressable,
-  StyleSheet,
-  TouchableOpacity,
-  View,
-  useWindowDimensions,
-} from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { router, type Href } from "expo-router";
-import { SymbolView } from "expo-symbols";
 import { ThemedText } from "@/components/common/themed-text";
 import { useAppColors, useThemePreference } from "@/hooks/theme-preference";
 import { useCurrency } from "@/hooks/use-currency";
 import { useProfile } from "@/store/profile";
+import { router, type Href } from "expo-router";
+import { SymbolView } from "expo-symbols";
+import { useState } from "react";
+import {
+    Modal,
+    Pressable,
+    StyleSheet,
+    TouchableOpacity,
+    View,
+    useWindowDimensions,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 const MENU_ITEMS = [
   { label: "Wallets", href: "/wallet" },
@@ -58,43 +58,25 @@ export function AppHeader() {
         </View>
 
         <View style={styles.actions}>
-          <View
+          <TouchableOpacity
             style={[
-              styles.toggle,
-              { backgroundColor: colors.bgInner, borderColor: colors.grid },
+              styles.toggleButton,
+              { backgroundColor: colors.bgInner, borderColor: colors.grid, borderWidth: 1 },
             ]}
+            onPress={() => setScheme(scheme === "dark" ? "light" : "dark")}
+            accessibilityRole="button"
+            accessibilityLabel={scheme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
           >
-            <TouchableOpacity
-              style={[
-                styles.toggleButton,
-                scheme === "light" && { backgroundColor: colors.bgCard },
-              ]}
-              onPress={() => setScheme("light")}
-              accessibilityRole="button"
-              accessibilityLabel="Switch to light mode"
-            >
-              <SymbolView
-                name={{ ios: "sun.max", android: "wb_sunny", web: "wb_sunny" }}
-                tintColor={scheme === "light" ? colors.amber : colors.muted}
-                size={18}
-              />
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[
-                styles.toggleButton,
-                scheme === "dark" && { backgroundColor: colors.bgCard },
-              ]}
-              onPress={() => setScheme("dark")}
-              accessibilityRole="button"
-              accessibilityLabel="Switch to dark mode"
-            >
-              <SymbolView
-                name={{ ios: "moon.fill", android: "dark_mode", web: "dark_mode" }}
-                tintColor={scheme === "dark" ? colors.blue : colors.muted}
-                size={18}
-              />
-            </TouchableOpacity>
-          </View>
+            <SymbolView
+              name={
+                scheme === "dark"
+                  ? { ios: "sun.max", android: "wb_sunny", web: "wb_sunny" }
+                  : { ios: "moon.fill", android: "dark_mode", web: "dark_mode" }
+              }
+              tintColor={scheme === "dark" ? colors.amber : colors.blue}
+              size={18}
+            />
+          </TouchableOpacity>
 
           <TouchableOpacity
             style={[styles.avatar, { backgroundColor: colors.green }]}
@@ -179,13 +161,6 @@ const styles = StyleSheet.create({
   logoMark: { fontSize: 16, fontWeight: "800" },
   brandName: { fontSize: 16, fontWeight: "700", flexShrink: 1 },
   actions: { flexDirection: "row", alignItems: "center", gap: 10 },
-  toggle: {
-    flexDirection: "row",
-    borderRadius: 999,
-    borderWidth: 1,
-    padding: 3,
-    gap: 2,
-  },
   toggleButton: {
     width: 32,
     height: 32,

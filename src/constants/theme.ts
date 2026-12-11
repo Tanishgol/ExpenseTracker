@@ -126,6 +126,7 @@ const CATEGORY_TONES: Record<string, keyof AppPalette> = {
   Gifts: "orange",
   "Other Income": "green",
   Other: "muted",
+  Transfer: "blue",
 };
 
 export function getCategoryColor(category: string, colors: AppPalette): string {
@@ -156,10 +157,3 @@ export function colorWithAlpha(color: string, alpha: number): string {
   if (Number.isNaN(value)) return color;
   return `rgba(${(value >> 16) & 255}, ${(value >> 8) & 255}, ${value & 255}, ${alpha})`;
 }
-
-export const CategoryColors: Record<string, string> = Object.fromEntries(
-  Object.entries(CATEGORY_TONES).map(([name, tone]) => [
-    name,
-    AppPalettes.dark[tone],
-  ]),
-);

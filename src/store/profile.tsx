@@ -1,15 +1,16 @@
 import {
-  createContext,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
+    createContext,
+    useContext,
+    useEffect,
+    useMemo,
+    useState,
+                                    type ReactNode,
 } from "react";
 
 import { STORAGE_KEYS } from "@/constants/storage";
-import { loadJson, saveJson } from "@/services/storage/persist";
 import { isLegacyProfileIdentity } from "@/services/storage/legacy-sample";
+import { loadJson, saveJson } from "@/services/storage/persist";
+import { sampleDecision, sampleProfile } from "@/services/storage/sample-data";
 import type { TransactionType } from "@/types/transaction";
 
 export type Profile = {
@@ -55,22 +56,25 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    loadJson<Profile>(STORAGE_KEY).then((stored) => {
+    loadJson<Profile>(STORAGE_KEY).then(async (stored) => {
       if (cancelled) return;
-      if (stored) {
-        const merged = { ...EMPTY_PROFILE, ...stored };
-        setProfile(
-          isLegacyProfileIdentity(merged)
-            ? {
-                ...merged,
-                name: "",
-                displayName: "",
-                email: "",
-                city: merged.city === "Melbourne" ? "" : merged.city,
-              }
-            : merged,
-        );
-      }
+      const merged = { ...EMPTY_PROFILE, ...stored };
+      const cleared = isLegacyProfileIdentity(merged)
+        ? {
+            ...merged,
+            name: "",
+            displayName: "",
+            email: "",
+            city: merged.city === "Melbourne" ? "" : merged.city,
+          }
+        : merged;
+      const decision = await sampleDecision();
+      if (cancelled) return;
+      setProfile(
+        !cleared.name.trim() && !cleared.email.trim() && decision === "seed"
+          ? { ...cleared, ...sampleProfile() }
+          : cleared,
+      );
       setReady(true);
     });
     return () => {

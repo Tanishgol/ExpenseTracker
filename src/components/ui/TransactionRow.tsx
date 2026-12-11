@@ -18,9 +18,10 @@ export function TransactionRow({
   const colors = useAppColors();
   const formatINR = useCurrency().format;
   const isIncome = tx.amount > 0;
-  const accent = getCategoryColor(tx.category, colors);
+  const transfer = tx.category === "Transfer";
+  const accent = getCategoryColor(transfer ? "Transfer" : tx.category, colors);
   const amountLabel = `${isIncome ? "+" : "-"}${formatINR(Math.abs(tx.amount))}`;
-  const amountColor = isIncome ? colors.green : colors.red;
+  const amountColor = transfer ? colors.blue : isIncome ? colors.green : colors.red;
 
   if (variant === "card") {
     return (
@@ -36,7 +37,7 @@ export function TransactionRow({
       >
         <View style={styles.cardTop}>
           <View style={styles.cardTitleRow}>
-            <CategoryIcon category={tx.category} size={18} boxSize={40} />
+            <CategoryIcon category={tx.category} incoming={isIncome} size={18} boxSize={40} />
             <View style={styles.cardCopy}>
               <ThemedText
                 style={[styles.cardName, { color: colors.text }]}
@@ -75,7 +76,7 @@ export function TransactionRow({
   return (
     <View style={styles.row}>
       <View style={styles.left}>
-        <CategoryIcon category={tx.category} size={16} boxSize={32} />
+        <CategoryIcon category={tx.category} incoming={isIncome} size={16} boxSize={32} />
         <View style={styles.compactCopy}>
           <ThemedText
             style={[styles.name, { color: colors.text }]}

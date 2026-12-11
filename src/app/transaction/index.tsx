@@ -1,5 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
+  FlatList,
   Modal,
   Pressable,
   StyleSheet,
@@ -17,16 +18,24 @@ import { useWallets } from "@/store/wallets";
 import { AppSpacing, BottomTabInset } from "@/constants/theme";
 import { useCurrency } from "@/hooks/use-currency";
 import { useAppColors } from "@/hooks/theme-preference";
+import { EXPENSE_CATEGORIES, INCOME_CATEGORIES } from "@/constants/categories";
 import { formatLongDate, parseISODate } from "@/utils/dates";
-import type { TransactionRecord } from "@/types/transaction";
+import { isTransfer, type TransactionRecord } from "@/types/transaction";
 
-type TypeFilter = "all" | "income" | "expense";
+type TypeFilter = "all" | "income" | "expense" | "transfer";
 
 const FILTERS: { key: TypeFilter; label: string }[] = [
   { key: "all", label: "All" },
   { key: "income", label: "Income" },
   { key: "expense", label: "Expenses" },
+  { key: "transfer", label: "Transfers" },
 ];
+
+const CATEGORY_CHOICES = [...EXPENSE_CATEGORIES, ...INCOME_CATEGORIES];
+
+type ListRow =
+  | { key: string; kind: "day"; label: string }
+  | { key: string; kind: "tx"; tx: TransactionRecord };
 
 function SearchIcon({ color }: { color: string }) {
   return (
@@ -74,6 +83,10 @@ function signedAmount(
   return `${income ? "+" : "-"}${format(amount)}`;
 }
 
+function matches(tx: TransactionRecord, needle: string) {
+  return [tx.title, tx.description, tx.category].join(" ").toLowerCase().includes(needle);
+}
+
 function subtitle(tx: TransactionRecord, walletName?: string): string {
   return [tx.description.trim(), tx.paymentMethod, walletName]
     .filter(Boolean)
@@ -87,24 +100,61 @@ export default function TransactionScreen() {
   const { transactions, removeTransaction } = useTransactions();
   const { wallets, removeTransfer } = useWallets();
   const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
+  const [walletFilter, setWalletFilter] = useState("");
+  const [categoryChoice, setCategoryChoice] = useState("");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+  const [minAmount, setMinAmount] = useState("");
+  const [maxAmount, setMaxAmount] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [selected, setSelected] = useState<TransactionRecord | null>(null);
   const params = useLocalSearchParams<{ category?: string | string[] }>();
   const categoryFilter =
     typeof params.category === "string" ? params.category : params.category?.[0];
+  const activeCategory = categoryFilter || categoryChoice;
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQuery(query), 200);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  const walletNameById = useMemo(
+    () => new Map(wallets.map((wallet) => [wallet.id, wallet.name])),
+    [wallets],
+  );
 
   const filtered = useMemo(() => {
-    const needle = query.trim().toLowerCase();
+    const needle = debouncedQuery.trim().toLowerCase();
+    const min = Number(minAmount);
+    const max = Number(maxAmount);
+    const fromOk = /^\d{4}-\d{2}-\d{2}$/.test(fromDate);
+    const toOk = /^\d{4}-\d{2}-\d{2}$/.test(toDate);
     return transactions.filter((tx) => {
-      if (categoryFilter && tx.category !== categoryFilter) return false;
-      if (typeFilter !== "all" && (tx.type !== typeFilter || tx.transferId)) return false;
+      if (activeCategory && tx.category !== activeCategory) return false;
+      if (walletFilter && tx.walletId !== walletFilter) return false;
+      if (fromOk && tx.date < fromDate) return false;
+      if (toOk && tx.date > toDate) return false;
+      if (minAmount.trim() && Number.isFinite(min) && tx.amount < min) return false;
+      if (maxAmount.trim() && Number.isFinite(max) && tx.amount > max) return false;
+      if (typeFilter === "transfer") return isTransfer(tx) && (!needle || matches(tx, needle));
+      if (typeFilter === "income" && (tx.type !== "income" || isTransfer(tx))) return false;
+      if (typeFilter === "expense" && (tx.type !== "expense" || isTransfer(tx))) return false;
       if (!needle) return true;
-      return [tx.title, tx.category, tx.description, tx.paymentMethod ?? "", String(tx.amount)]
-        .join(" ")
-        .toLowerCase()
-        .includes(needle);
+      return matches(tx, needle);
     });
-  }, [transactions, query, typeFilter, categoryFilter]);
+  }, [
+    transactions,
+    debouncedQuery,
+    typeFilter,
+    activeCategory,
+    walletFilter,
+    fromDate,
+    toDate,
+    minAmount,
+    maxAmount,
+  ]);
 
   const groups = useMemo(() => {
     const buckets: { date: string; label: string; items: TransactionRecord[] }[] = [];
@@ -119,12 +169,31 @@ export default function TransactionScreen() {
     return buckets;
   }, [filtered]);
 
+  const rows = useMemo<ListRow[]>(() => {
+    const next: ListRow[] = [];
+    for (const group of groups) {
+      next.push({ key: `day-${group.date}`, kind: "day", label: group.label });
+      for (const tx of group.items) next.push({ key: tx.id, kind: "tx", tx });
+    }
+    return next;
+  }, [groups]);
+
   const filtersActive =
-    typeFilter !== "all" || query.trim().length > 0 || Boolean(categoryFilter);
+    typeFilter !== "all" ||
+    query.trim().length > 0 ||
+    Boolean(activeCategory) ||
+    Boolean(walletFilter) ||
+    Boolean(fromDate || toDate || minAmount || maxAmount);
 
   const resetFilters = () => {
     setTypeFilter("all");
     setQuery("");
+    setWalletFilter("");
+    setCategoryChoice("");
+    setFromDate("");
+    setToDate("");
+    setMinAmount("");
+    setMaxAmount("");
     if (categoryFilter) router.setParams({ category: undefined });
   };
 
@@ -153,164 +222,163 @@ export default function TransactionScreen() {
   const emptyText =
     transactions.length === 0
       ? "No transactions yet."
-      : categoryFilter
-        ? `No ${categoryFilter} transactions yet.`
-        : "No transactions match your search.";
+      : "No transactions match these filters.";
 
   return (
     <View style={[styles.page, { backgroundColor: colors.bgApp }]}>
       <SafeAreaView edges={["left", "right"]} style={styles.safeArea}>
-        <KeyboardScrollView
+        <FlatList
+          data={rows}
+          keyExtractor={(item) => item.key}
+          initialNumToRender={16}
+          windowSize={8}
           style={styles.flex}
-          padForKeyboard
           contentContainerStyle={styles.content}
-          showsVerticalScrollIndicator={false}
-        >
-          <View style={styles.header}>
-            <ThemedText style={[styles.title, { color: colors.text }]}>
-              Activity
-            </ThemedText>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Reset filters"
-              onPress={resetFilters}
-              hitSlop={8}
-              style={{ opacity: filtersActive ? 1 : 0.45 }}
-            >
-              <SlidersIcon color={colors.text} />
-            </Pressable>
-          </View>
-
-          <View
-            style={[
-              styles.search,
-              { backgroundColor: colors.bgInner, borderColor: colors.grid },
-            ]}
-          >
-            <SearchIcon color={colors.muted} />
-            <KeyboardField
-              value={query}
-              onChangeText={setQuery}
-              placeholder="Search notes, categories, amounts"
-              placeholderTextColor={colors.muted}
-              autoCapitalize="none"
-              autoCorrect={false}
-              returnKeyType="search"
-              maxLength={80}
-              accessibilityLabel="Search transactions"
-              style={[styles.searchInput, { color: colors.text }]}
-            />
-          </View>
-
-          <View style={styles.filters}>
-            {FILTERS.map((item) => {
-              const selected = typeFilter === item.key && !categoryFilter;
-              return (
+          keyboardShouldPersistTaps="handled"
+          ListHeaderComponent={
+            <View style={styles.group}>
+              <View style={styles.header}>
+                <ThemedText style={[styles.title, { color: colors.text }]}>
+                  Activity
+                </ThemedText>
                 <Pressable
-                  key={item.key}
                   accessibilityRole="button"
-                  accessibilityState={{ selected }}
-                  onPress={() => {
-                    setTypeFilter(item.key);
-                    if (categoryFilter) router.setParams({ category: undefined });
-                  }}
-                  style={[
-                    styles.chip,
-                    {
-                      backgroundColor: selected ? colors.green : colors.bgInner,
-                    },
-                  ]}
+                  accessibilityLabel="Open filters"
+                  onPress={() => setFiltersOpen(true)}
+                  hitSlop={8}
                 >
-                  <ThemedText
-                    style={{
-                      color: selected ? colors.onAccent : colors.text,
-                      fontWeight: "700",
-                    }}
-                  >
-                    {item.label}
-                  </ThemedText>
+                  <SlidersIcon color={filtersActive ? colors.green : colors.text} />
                 </Pressable>
-              );
-            })}
-            {categoryFilter ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Clear ${categoryFilter} filter`}
-                onPress={() => router.setParams({ category: undefined })}
-                style={[styles.chip, { backgroundColor: colors.green }]}
+              </View>
+              <View
+                style={[
+                  styles.search,
+                  { backgroundColor: colors.bgInner, borderColor: colors.grid },
+                ]}
               >
-                <ThemedText style={{ color: colors.onAccent, fontWeight: "700" }}>
-                  {categoryFilter}
-                </ThemedText>
-              </Pressable>
-            ) : null}
-          </View>
-
-          {groups.length === 0 ? (
-            <ThemedText style={[styles.empty, { color: colors.muted }]}>
-              {emptyText}
-            </ThemedText>
-          ) : (
-            groups.map((group) => (
-              <View key={group.date} style={styles.group}>
-                <ThemedText style={[styles.day, { color: colors.muted }]}>
-                  {group.label}
-                </ThemedText>
-                {group.items.map((tx) => {
-                  const income = tx.type === "income";
-                  const walletName = wallets.find((wallet) => wallet.id === tx.walletId)?.name;
-                  const detail = subtitle(tx, walletName);
+                <SearchIcon color={colors.muted} />
+                <KeyboardField
+                  value={query}
+                  onChangeText={setQuery}
+                  placeholder="Search title or description"
+                  placeholderTextColor={colors.muted}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  returnKeyType="search"
+                  maxLength={80}
+                  accessibilityLabel="Search transactions"
+                  style={[styles.searchInput, { color: colors.text }]}
+                />
+              </View>
+              <View style={styles.filters}>
+                {FILTERS.map((item) => {
+                  const selectedChip = typeFilter === item.key;
                   return (
                     <Pressable
-                      key={tx.id}
+                      key={item.key}
                       accessibilityRole="button"
-                      accessibilityLabel={`${tx.title}, ${signedAmount(tx.amount, income, formatAmount)}`}
-                      onPress={() => setSelected(tx)}
+                      accessibilityState={{ selected: selectedChip }}
+                      onPress={() => setTypeFilter(item.key)}
                       style={[
-                        styles.row,
-                        {
-                          backgroundColor: colors.bgCard,
-                          borderColor: colors.grid,
-                        },
+                        styles.chip,
+                        { backgroundColor: selectedChip ? colors.green : colors.bgInner },
                       ]}
                     >
-                      <CategoryIcon
-                        category={tx.category}
-                        shape="circle"
-                        size={18}
-                        boxSize={42}
-                      />
-                      <View style={styles.copy}>
-                        <ThemedText
-                          style={[styles.name, { color: colors.text }]}
-                          numberOfLines={1}
-                        >
-                          {tx.title}
-                        </ThemedText>
-                        {detail ? (
-                          <ThemedText
-                            style={[styles.detail, { color: colors.muted }]}
-                            numberOfLines={1}
-                          >
-                            {detail}
-                          </ThemedText>
-                        ) : null}
-                      </View>
                       <ThemedText
-                        style={[
-                          styles.amount,
-                          { color: income ? colors.green : colors.red },
-                        ]}
+                        style={{
+                          color: selectedChip ? colors.onAccent : colors.text,
+                          fontWeight: "700",
+                        }}
                       >
-                        {signedAmount(tx.amount, income, formatAmount)}
+                        {item.label}
                       </ThemedText>
                     </Pressable>
                   );
                 })}
               </View>
-            ))
-          )}
-        </KeyboardScrollView>
+              <ThemedText style={{ color: colors.muted, fontSize: 13 }}>
+                {filtered.length} transaction{filtered.length === 1 ? "" : "s"}
+                {filtersActive ? " match these filters" : ""}
+              </ThemedText>
+            </View>
+          }
+          ListEmptyComponent={
+            <ThemedText style={[styles.empty, { color: colors.muted }]}>
+              {emptyText}
+            </ThemedText>
+          }
+          renderItem={({ item }) => {
+            if (item.kind === "day") {
+              return (
+                <ThemedText style={[styles.day, { color: colors.muted }]}>
+                  {item.label}
+                </ThemedText>
+              );
+            }
+            const tx = item.tx;
+            const transfer = isTransfer(tx);
+            const income = tx.type === "income";
+            const detail = subtitle(tx, tx.walletId ? walletNameById.get(tx.walletId) : undefined);
+            return (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${tx.title}, ${signedAmount(tx.amount, income, formatAmount)}`}
+                onPress={() => setSelected(tx)}
+                style={[
+                  styles.row,
+                  { backgroundColor: colors.bgCard, borderColor: colors.grid },
+                ]}
+              >
+                <CategoryIcon
+                  category={transfer ? "Transfer" : tx.category}
+                  incoming={income}
+                  shape="circle"
+                  size={18}
+                  boxSize={42}
+                />
+                <View style={styles.copy}>
+                  <ThemedText style={[styles.name, { color: colors.text }]} numberOfLines={1}>
+                    {tx.title}
+                  </ThemedText>
+                  {detail ? (
+                    <ThemedText style={[styles.detail, { color: colors.muted }]} numberOfLines={1}>
+                      {transfer ? `Transfer · ${detail}` : detail}
+                    </ThemedText>
+                  ) : null}
+                </View>
+                <ThemedText
+                  style={[
+                    styles.amount,
+                    { color: transfer ? colors.blue : income ? colors.green : colors.red },
+                  ]}
+                >
+                  {signedAmount(tx.amount, income, formatAmount)}
+                </ThemedText>
+              </Pressable>
+            );
+          }}
+        />
+        <FilterSheet
+          open={filtersOpen}
+          onClose={() => setFiltersOpen(false)}
+          wallets={wallets}
+          walletFilter={walletFilter}
+          setWalletFilter={setWalletFilter}
+          categoryChoice={activeCategory}
+          setCategoryChoice={(value) => {
+            setCategoryChoice(value);
+            if (categoryFilter) router.setParams({ category: undefined });
+          }}
+          fromDate={fromDate}
+          setFromDate={setFromDate}
+          toDate={toDate}
+          setToDate={setToDate}
+          minAmount={minAmount}
+          setMinAmount={setMinAmount}
+          maxAmount={maxAmount}
+          setMaxAmount={setMaxAmount}
+          onClear={resetFilters}
+        />
         <TransactionSheet
           transaction={selected}
           onClose={() => setSelected(null)}
@@ -323,6 +391,155 @@ export default function TransactionScreen() {
         />
       </SafeAreaView>
     </View>
+  );
+}
+
+function FilterSheet({
+  open,
+  onClose,
+  wallets,
+  walletFilter,
+  setWalletFilter,
+  categoryChoice,
+  setCategoryChoice,
+  fromDate,
+  setFromDate,
+  toDate,
+  setToDate,
+  minAmount,
+  setMinAmount,
+  maxAmount,
+  setMaxAmount,
+  onClear,
+}: {
+  open: boolean;
+  onClose: () => void;
+  wallets: { id: string; name: string }[];
+  walletFilter: string;
+  setWalletFilter: (value: string) => void;
+  categoryChoice: string;
+  setCategoryChoice: (value: string) => void;
+  fromDate: string;
+  setFromDate: (value: string) => void;
+  toDate: string;
+  setToDate: (value: string) => void;
+  minAmount: string;
+  setMinAmount: (value: string) => void;
+  maxAmount: string;
+  setMaxAmount: (value: string) => void;
+  onClear: () => void;
+}) {
+  const colors = useAppColors();
+  const insets = useSafeAreaInsets();
+  return (
+    <Modal visible={open} transparent animationType="slide" onRequestClose={onClose}>
+      <View style={styles.modalRoot}>
+        <Pressable style={styles.backdrop} onPress={onClose} />
+        <View
+          style={[
+            styles.sheet,
+            { backgroundColor: colors.bgCard, paddingBottom: Math.max(28, insets.bottom + 12), maxHeight: "80%" },
+          ]}
+        >
+          <View style={styles.sheetHeader}>
+            <ThemedText style={[styles.sheetTitle, { color: colors.text }]}>Filters</ThemedText>
+            <Pressable accessibilityRole="button" onPress={onClear}>
+              <ThemedText style={{ color: colors.green, fontWeight: "700" }}>Clear all</ThemedText>
+            </Pressable>
+          </View>
+          <KeyboardScrollView contentContainerStyle={{ gap: 12 }} keyboardShouldPersistTaps="handled">
+            <ThemedText style={{ color: colors.muted, fontWeight: "700" }}>Category</ThemedText>
+            <View style={styles.filters}>
+              <Choice
+                label="Any"
+                selected={!categoryChoice}
+                onPress={() => setCategoryChoice("")}
+              />
+              {CATEGORY_CHOICES.map((name) => (
+                <Choice
+                  key={name}
+                  label={name}
+                  selected={categoryChoice === name}
+                  onPress={() => setCategoryChoice(name)}
+                />
+              ))}
+            </View>
+            <ThemedText style={{ color: colors.muted, fontWeight: "700" }}>Wallet</ThemedText>
+            <View style={styles.filters}>
+              <Choice label="Any" selected={!walletFilter} onPress={() => setWalletFilter("")} />
+              {wallets.map((wallet) => (
+                <Choice
+                  key={wallet.id}
+                  label={wallet.name}
+                  selected={walletFilter === wallet.id}
+                  onPress={() => setWalletFilter(wallet.id)}
+                />
+              ))}
+            </View>
+            <KeyboardField
+              value={fromDate}
+              onChangeText={setFromDate}
+              placeholder="From date YYYY-MM-DD"
+              placeholderTextColor={colors.muted}
+              accessibilityLabel="From date"
+              autoCapitalize="none"
+              style={[styles.searchInput, { color: colors.text, borderWidth: 1, borderColor: colors.grid, borderRadius: 12, paddingHorizontal: 12 }]}
+            />
+            <KeyboardField
+              value={toDate}
+              onChangeText={setToDate}
+              placeholder="To date YYYY-MM-DD"
+              placeholderTextColor={colors.muted}
+              accessibilityLabel="To date"
+              autoCapitalize="none"
+              style={[styles.searchInput, { color: colors.text, borderWidth: 1, borderColor: colors.grid, borderRadius: 12, paddingHorizontal: 12 }]}
+            />
+            <KeyboardField
+              value={minAmount}
+              onChangeText={setMinAmount}
+              placeholder="Minimum amount"
+              placeholderTextColor={colors.muted}
+              keyboardType="decimal-pad"
+              accessibilityLabel="Minimum amount"
+              style={[styles.searchInput, { color: colors.text, borderWidth: 1, borderColor: colors.grid, borderRadius: 12, paddingHorizontal: 12 }]}
+            />
+            <KeyboardField
+              value={maxAmount}
+              onChangeText={setMaxAmount}
+              placeholder="Maximum amount"
+              placeholderTextColor={colors.muted}
+              keyboardType="decimal-pad"
+              accessibilityLabel="Maximum amount"
+              style={[styles.searchInput, { color: colors.text, borderWidth: 1, borderColor: colors.grid, borderRadius: 12, paddingHorizontal: 12 }]}
+            />
+          </KeyboardScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function Choice({
+  label,
+  selected,
+  onPress,
+}: {
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+}) {
+  const colors = useAppColors();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      style={[styles.chip, { backgroundColor: selected ? colors.green : colors.bgInner }]}
+    >
+      <ThemedText style={{ color: selected ? colors.onAccent : colors.text, fontWeight: "700" }}>
+        {label}
+      </ThemedText>
+    </Pressable>
   );
 }
 
@@ -387,7 +604,8 @@ function TransactionSheet({
 
             <View style={styles.identity}>
               <CategoryIcon
-                category={transaction.category}
+                category={transaction.transferId ? "Transfer" : transaction.category}
+                incoming={transaction.type === "income"}
                 shape="circle"
                 size={22}
                 boxSize={52}

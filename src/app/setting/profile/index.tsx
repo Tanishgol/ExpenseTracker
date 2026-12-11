@@ -1,31 +1,31 @@
-import { useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  View,
-} from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { router, type Href } from "expo-router";
 import { PillButton, TextField } from "@/components/budget/shared";
 import { ThemedText } from "@/components/common/themed-text";
-import { AppCard } from "@/components/ui/AppCard";
 import { FormField } from "@/components/forms/FormField";
 import { FormSheet } from "@/components/forms/FormSheet";
+import { AppCard } from "@/components/ui/AppCard";
 import { AppSpacing, BottomTabInset } from "@/constants/theme";
-import { useCurrency } from "@/hooks/use-currency";
 import { useAppColors, useThemePreference } from "@/hooks/theme-preference";
+import { useCurrency } from "@/hooks/use-currency";
 import { useDisplayAmount, useProfile } from "@/store/profile";
 import { useTransactions } from "@/store/transactions";
 import {
-  EMAIL_MAX,
-  isValidEmail,
-  isValidPhone,
-  NAME_MAX,
-  sanitizePhone,
+    EMAIL_MAX,
+    isValidEmail,
+    isValidPhone,
+    NAME_MAX,
+    sanitizePhone,
 } from "@/utils/validation";
+import { router, type Href } from "expo-router";
+import { useState } from "react";
+import {
+    KeyboardAvoidingView,
+    Pressable,
+    ScrollView,
+    StyleSheet,
+    Switch,
+    View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 export default function ProfileScreen() {
   const colors = useAppColors();

@@ -31,7 +31,7 @@ import {
   summarize,
   type ReportPeriodId,
 } from "@/utils/report";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Svg, { Circle } from "react-native-svg";
@@ -99,18 +99,23 @@ export default function ReportScreen() {
 
   const money = (value: number) => displayAmount(value, formatINR);
 
-  const range = periodRange(period);
-  const prior = range ? previousRange(range) : null;
+  const range = useMemo(() => periodRange(period), [period]);
+  const prior = useMemo(() => (range ? previousRange(range) : null), [range]);
 
-  const currentTx = transactions.filter((tx) => inRange(tx.date, range));
-  const priorTx = prior
-    ? transactions.filter((tx) => inRange(tx.date, prior))
-    : [];
+  const currentTx = useMemo(
+    () => transactions.filter((tx) => inRange(tx.date, range)),
+    [transactions, range],
+  );
+  const priorTx = useMemo(
+    () => (prior ? transactions.filter((tx) => inRange(tx.date, prior)) : []),
+    [transactions, prior],
+  );
 
-  const current = summarize(currentTx);
-  const previous = summarize(priorTx);
-  const expenseCats = groupByCategory(currentTx, "expense");
-  const incomeCats = groupByCategory(currentTx, "income");
+  const current = useMemo(() => summarize(currentTx), [currentTx]);
+  const previous = useMemo(() => summarize(priorTx), [priorTx]);
+  const expenseCats = useMemo(() => groupByCategory(currentTx, "expense"), [currentTx]);
+  const incomeCats = useMemo(() => groupByCategory(currentTx, "income"), [currentTx]);
+  const priorExpenseCats = useMemo(() => groupByCategory(priorTx, "expense"), [priorTx]);
 
   const days = dayCount(
     range,
@@ -119,7 +124,7 @@ export default function ReportScreen() {
   const dailySpend = current.expenses / days;
 
   const recurringSpend = currentTx
-    .filter((tx) => tx.type === "expense" && tx.recurringId)
+    .filter((tx) => tx.type === "expense" && tx.recurringId && !tx.transferId)
     .reduce((sum, tx) => sum + tx.amount, 0);
   const recurringShare =
     current.expenses > 0 ? (recurringSpend / current.expenses) * 100 : 0;
@@ -129,16 +134,22 @@ export default function ReportScreen() {
     .sort((a, b) => b.amount - a.amount)
     .slice(0, 5);
 
-  const insights = buildInsights(
-    current,
-    expenseCats,
-    money(dailySpend),
-    recurringShare,
-  );
-
   const budget = thisMonth.monthlyBudget;
   const showBudget = period === "this_month" && budget > 0;
   const budgetUsed = showBudget ? (thisMonth.spent / budget) * 100 : 0;
+  const periodLabel = REPORT_PERIODS.find((item) => item.id === period)?.label ?? "This period";
+  const insights = buildInsights({
+    periodLabel,
+    priorLabel: prior ? `${formatDisplayDate(prior.start)} – ${formatDisplayDate(prior.end)}` : null,
+    current,
+    previous: prior ? previous : null,
+    currentCategories: expenseCats,
+    previousCategories: priorExpenseCats,
+    recurringExpense: recurringSpend,
+    budgetLimit: showBudget ? budget : 0,
+    budgetSpent: showBudget ? thisMonth.spent : null,
+    format: money,
+  });
 
   // Spending slices: top 5 categories plus "Other".
   const spendTop = expenseCats.slice(0, TOP_N);
