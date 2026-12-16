@@ -29,6 +29,25 @@ export type BackupBudget = {
   }[];
 };
 
+export type BackupProfile = {
+  name: string;
+  displayName: string;
+  email: string;
+  phone: string;
+  city: string;
+  hideBalances: boolean;
+  defaultTransactionType: "expense" | "income";
+};
+
+export type BackupSettings = {
+  currency: CurrencyCode;
+  themePreference?: "light" | "dark";
+  accent?: string;
+  dateFormat?: "DMY" | "MDY" | "ISO";
+  decimals?: "auto" | "always" | "never";
+  groupDigits?: boolean;
+};
+
 export type BackupData = {
   app: "ExpenseTracker";
   appVersion: string;
@@ -37,7 +56,8 @@ export type BackupData = {
   wallets: WalletRecord[];
   transfers: TransferRecord[];
   budget: BackupBudget;
-  settings: { currency: CurrencyCode };
+  settings: BackupSettings;
+  profile?: BackupProfile;
 };
 
 function csvCell(value: string | number) {
@@ -200,16 +220,14 @@ export function parseBackup(raw: string): { backup: BackupData } | { error: stri
   }
 
   const duplicate =
-    uniqueIds(transactions, "transactions") ||
     uniqueIds(wallets, "wallets") ||
     uniqueIds(transfers, "transfers") ||
     uniqueIds(goals as { id: string }[], "goals") ||
     uniqueIds(autocuts as { id: string }[], "AutoCuts");
   if (duplicate) return { error: duplicate };
 
-  const settings = isRecord(parsed.settings) && isCurrencyCode(parsed.settings.currency)
-    ? { currency: parsed.settings.currency }
-    : { currency: "AUD" as CurrencyCode };
+  const settings = readSettings(parsed.settings);
+  const profile = readProfile(parsed.profile);
 
   return {
     backup: {
@@ -229,7 +247,64 @@ export function parseBackup(raw: string): { backup: BackupData } | { error: stri
         autocuts: autocuts as BackupBudget["autocuts"],
       },
       settings,
+      ...(profile ? { profile } : {}),
     },
+  };
+}
+
+export function snapshotBackup(input: {
+  appVersion: string;
+  transactions: TransactionRecord[];
+  wallets: WalletRecord[];
+  transfers: TransferRecord[];
+  budget: BackupBudget;
+  settings: BackupSettings;
+  profile: BackupProfile;
+}): BackupData {
+  return {
+    app: "ExpenseTracker",
+    appVersion: input.appVersion,
+    exportedAt: new Date().toISOString(),
+    transactions: input.transactions,
+    wallets: input.wallets,
+    transfers: input.transfers,
+    budget: input.budget,
+    settings: input.settings,
+    profile: input.profile,
+  };
+}
+
+function readSettings(value: unknown): BackupSettings {
+  const settings: BackupSettings = { currency: "AUD" };
+  if (!isRecord(value)) return settings;
+  if (isCurrencyCode(value.currency)) settings.currency = value.currency;
+  if (value.themePreference === "light" || value.themePreference === "dark") {
+    settings.themePreference = value.themePreference;
+  }
+  if (typeof value.accent === "string" && /^#[0-9a-fA-F]{6}$/.test(value.accent)) {
+    settings.accent = value.accent;
+  }
+  if (value.dateFormat === "DMY" || value.dateFormat === "MDY" || value.dateFormat === "ISO") {
+    settings.dateFormat = value.dateFormat;
+  }
+  if (value.decimals === "auto" || value.decimals === "always" || value.decimals === "never") {
+    settings.decimals = value.decimals;
+  }
+  if (typeof value.groupDigits === "boolean") settings.groupDigits = value.groupDigits;
+  return settings;
+}
+
+function readProfile(value: unknown): BackupProfile | undefined {
+  if (!isRecord(value)) return undefined;
+  const type = value.defaultTransactionType === "income" ? "income" : "expense";
+  return {
+    name: text(value.name),
+    displayName: text(value.displayName),
+    email: text(value.email),
+    phone: text(value.phone),
+    city: text(value.city),
+    hideBalances: value.hideBalances === true,
+    defaultTransactionType: type,
   };
 }
 
@@ -239,8 +314,31 @@ function addNew<T extends { id: string }>(current: T[], incoming: T[]) {
   return { next: [...current, ...added], skipped: incoming.length - added.length };
 }
 
+/** A repeated id is a second transaction, not an update. Migration replaces the blank id. */
+function addTransactionRows(current: TransactionRecord[], incoming: TransactionRecord[]) {
+  const seen = new Set(current.map((item) => item.id));
+  const copies = new Map<string, number>();
+  for (const item of incoming) copies.set(item.id, (copies.get(item.id) ?? 0) + 1);
+  const used = new Map<string, number>();
+  const next = [...current];
+  let skipped = 0;
+  for (const item of incoming) {
+    const n = (used.get(item.id) ?? 0) + 1;
+    used.set(item.id, n);
+    if (!seen.has(item.id)) {
+      seen.add(item.id);
+      next.push(item);
+    } else if (n > 1 && (copies.get(item.id) ?? 0) > 1) {
+      next.push({ ...item, id: "" });
+    } else {
+      skipped += 1;
+    }
+  }
+  return { next, skipped };
+}
+
 export function mergeBackup(current: BackupData, incoming: BackupData) {
-  const transactions = addNew(current.transactions, incoming.transactions);
+  const transactions = addTransactionRows(current.transactions, incoming.transactions);
   const wallets = addNew(current.wallets, incoming.wallets);
   const transfers = addNew(current.transfers, incoming.transfers);
   const goals = addNew(current.budget.goals, incoming.budget.goals);

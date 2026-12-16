@@ -86,6 +86,10 @@ export function BottomTabBar({
   const activeName = state.routes[state.index]?.name ?? "";
 
   const goTo = (name: string, href: string) => {
+    if (name === "add-transaction") {
+      router.navigate({ pathname: "/add-transaction", params: { edit: "0", id: "" } } as Href);
+      return;
+    }
     const route = findRoute(state.routes, name);
     if (route) {
       navigateToTab(route.key);
@@ -126,18 +130,18 @@ export function BottomTabBar({
                   style={[
                     styles.fab,
                     {
-                      backgroundColor: colors.green,
-                      shadowColor: colors.green,
+                      backgroundColor: colors.accent,
+                      shadowColor: colors.accent,
                     },
                   ]}
                 >
-                  <PlusIcon color={colors.onAccent} />
+                  <PlusIcon color={colors.accentText} />
                 </View>
               </TouchableOpacity>
             );
           }
 
-          const color = isActive ? colors.green : colors.muted;
+          const color = isActive ? colors.accent : colors.muted;
           return (
             <TouchableOpacity
               key={tab.name}

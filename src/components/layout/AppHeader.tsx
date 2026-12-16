@@ -44,8 +44,8 @@ export function AppHeader() {
     >
       <View style={[styles.bar, compact && styles.barCompact]}>
         <View style={styles.brand}>
-          <View style={[styles.logo, { backgroundColor: colors.green }]}>
-            <ThemedText style={[styles.logoMark, { color: colors.onAccent }]}>
+          <View style={[styles.logo, { backgroundColor: colors.accent }]}>
+            <ThemedText style={[styles.logoMark, { color: colors.accentText }]}>
               {symbol}
             </ThemedText>
           </View>
@@ -79,12 +79,12 @@ export function AppHeader() {
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={[styles.avatar, { backgroundColor: colors.green }]}
+            style={[styles.avatar, { backgroundColor: colors.accent }]}
             onPress={() => setMenuOpen(true)}
             accessibilityRole="button"
             accessibilityLabel="Open profile menu"
           >
-            <ThemedText style={[styles.avatarText, { color: colors.onAccent }]}>
+            <ThemedText style={[styles.avatarText, { color: colors.accentText }]}>
               {initials}
             </ThemedText>
           </TouchableOpacity>

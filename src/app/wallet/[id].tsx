@@ -2,17 +2,17 @@ import { ThemedText } from "@/components/common/themed-text";
 import { useToast } from "@/components/ui/Toast";
 import { WalletIcon } from "@/components/wallet/WalletIcon";
 import { AppSpacing, BottomTabInset } from "@/constants/theme";
-import { useCurrency } from "@/hooks/use-currency";
 import { useAppColors } from "@/hooks/theme-preference";
+import { useCurrency } from "@/hooks/use-currency";
 import { useTransactions } from "@/store/transactions";
 import { useWallets } from "@/store/wallets";
 import { isTransfer } from "@/types/transaction";
 import { formatDisplayDate } from "@/utils/dates";
 import {
-  walletActivity,
-  walletBalance,
-  walletSubtitle,
-  walletTypeLabel,
+    walletActivity,
+    walletBalance,
+    walletSubtitle,
+    walletTypeLabel,
 } from "@/utils/wallets";
 import { router, useLocalSearchParams, type Href } from "expo-router";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";

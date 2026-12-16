@@ -51,7 +51,7 @@ function AppShell() {
           card: colors.bgCard,
           text: colors.text,
           border: colors.grid,
-          primary: colors.green,
+          primary: colors.accent,
         },
       }}
     >

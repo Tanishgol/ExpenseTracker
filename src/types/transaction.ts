@@ -14,6 +14,8 @@ export type TransactionRecord = {
   createdAt: string;
   recurringId?: string;
   occurrenceDate?: string;
+  /** Human-readable id. The UUID in `id` is the real key. */
+  reference?: string;
 };
 
 export function isTransfer(tx: { transferId?: string }): boolean {

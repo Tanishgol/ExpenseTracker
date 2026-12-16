@@ -6,26 +6,26 @@ import { FormSheet } from "@/components/forms/FormSheet";
 import { useToast } from "@/components/ui/Toast";
 import { TransferIcon, WalletIcon } from "@/components/wallet/WalletIcon";
 import { AppSpacing, BottomTabInset } from "@/constants/theme";
-import { useCurrency } from "@/hooks/use-currency";
 import { useAppColors } from "@/hooks/theme-preference";
+import { useCurrency } from "@/hooks/use-currency";
 import { useTransactions } from "@/store/transactions";
 import { useWallets } from "@/store/wallets";
 import {
-  WALLET_COLOR_CHOICES,
-  WALLET_TYPES,
-  type WalletDraft,
-  type WalletRecord,
+    WALLET_COLOR_CHOICES,
+    WALLET_TYPES,
+    type WalletDraft,
+    type WalletRecord,
 } from "@/types/wallet";
+import { CURRENCIES, type CurrencyCode } from "@/utils/currency";
 import { isValidISODate, todayISO } from "@/utils/dates";
 import { roundMoney } from "@/utils/money";
 import { NAME_MAX, NOTE_MAX } from "@/utils/validation";
-import { CURRENCIES, type CurrencyCode } from "@/utils/currency";
 import {
-  defaultWalletId,
-  walletBalance,
-  walletHasHistory,
-  walletSubtitle,
-  summarizeWallets,
+    defaultWalletId,
+    summarizeWallets,
+    walletBalance,
+    walletHasHistory,
+    walletSubtitle,
 } from "@/utils/wallets";
 import { router, useLocalSearchParams, type Href } from "expo-router";
 import { useState } from "react";

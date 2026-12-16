@@ -2,7 +2,7 @@ import { Directory, File } from "expo-file-system";
 import { StorageAccessFramework } from "expo-file-system/legacy";
 
 import { parseBackup, type BackupData } from "@/utils/backup";
-import { AUTOMATIC_BACKUP, backupsToRemove } from "@/utils/backup-files";
+import { AUTOMATIC_BACKUP } from "@/utils/backup-files";
 
 export type ListedBackup = {
   name: string;
@@ -94,35 +94,30 @@ function jsonCheck(body: string) {
   return "error" in parsed ? parsed.error : null;
 }
 
-export async function saveAutomaticBackup(
-  folderUri: string,
-  backup: BackupData,
-  day: string,
-  overwrite: boolean,
-) {
-  const filename = `ExpenseTracker_Backup_${day}.json`;
+let backupWrite: Promise<void> = Promise.resolve();
+
+export async function saveAutomaticBackup(folderUri: string, backup: BackupData, filename: string) {
+  const run = backupWrite.then(() => writeAutomaticBackup(folderUri, backup, filename));
+  backupWrite = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
+async function writeAutomaticBackup(folderUri: string, backup: BackupData, filename: string) {
   const directory = backupsFolder(folderUri);
   const existing = childFile(directory, filename);
-  if (existing && !overwrite) {
+  if (existing) {
     const valid = jsonCheck(await existing.text()) == null;
     if (valid) return { status: "exists" as const, filename };
+    throw new Error("An unfinished backup was left in place. It was not replaced.");
   }
   const contents = JSON.stringify(backup);
   const invalid = jsonCheck(contents);
   if (invalid) throw new Error(invalid);
-  await commitFile(directory, filename, "application/json", contents, true, jsonCheck);
-  const names = directory
-    .list()
-    .filter((item) => item instanceof File)
-    .map((item) => item.name);
-  for (const name of backupsToRemove(names)) {
-    try {
-      childFile(directory, name)?.delete();
-    } catch {
-      // The new backup is already valid. Leave an older file if it cannot be removed.
-    }
-  }
-  return { status: "written" as const, filename };
+  const result = await commitFile(directory, filename, "application/json", contents, false, jsonCheck);
+  return { status: result, filename };
 }
 
 export async function saveManualBackup(folderUri: string, backup: BackupData, filename: string) {

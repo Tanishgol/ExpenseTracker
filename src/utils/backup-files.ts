@@ -1,4 +1,6 @@
 export const AUTOMATIC_BACKUP = /^ExpenseTracker_Backup_(\d{4}-\d{2}-\d{2})\.json$/;
+export const STAMPED_BACKUP = /^ExpenseTracker_Backup_\d{8}_\d{4}\.json$/;
+export const BACKUP_INTERVAL_MS = 12 * 60 * 60 * 1000;
 
 export function localDay(date = new Date()) {
   const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -8,6 +10,26 @@ export function localDay(date = new Date()) {
 
 export function automaticBackupName(day = localDay()) {
   return `ExpenseTracker_Backup_${day}.json`;
+}
+
+export function stampedBackupName(date = new Date()) {
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  const hours = String(date.getHours()).padStart(2, "0");
+  const minutes = String(date.getMinutes()).padStart(2, "0");
+  return `ExpenseTracker_Backup_${date.getFullYear()}${month}${day}_${hours}${minutes}.json`;
+}
+
+export function backupDue(lastBackupAt: string, now = Date.now()) {
+  const then = Date.parse(lastBackupAt);
+  if (!lastBackupAt || Number.isNaN(then)) return true;
+  return now - then >= BACKUP_INTERVAL_MS;
+}
+
+export function nextBackupAt(lastBackupAt: string, now = Date.now()) {
+  const then = Date.parse(lastBackupAt);
+  if (!lastBackupAt || Number.isNaN(then)) return new Date(now);
+  return new Date(then + BACKUP_INTERVAL_MS);
 }
 
 export function manualBackupName(date = new Date()) {

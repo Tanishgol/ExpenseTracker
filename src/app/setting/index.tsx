@@ -10,12 +10,9 @@ import {
 import { useAppColors } from "@/hooks/theme-preference";
 import {
   chooseExpenseTrackerFolder,
-  listBackups,
-  readBackupFile,
   saveAutomaticBackup,
   saveCsvExport,
   saveManualBackup,
-  type ListedBackup,
 } from "@/services/storage/public-backup";
 import {
   pickJsonText,
@@ -31,15 +28,17 @@ import { useWallets } from "@/store/wallets";
 import {
   mergeBackup,
   parseBackup,
+  snapshotBackup,
   transactionsToCsv,
   type BackupData,
 } from "@/utils/backup";
-import { csvExportName, localDay, manualBackupName } from "@/utils/backup-files";
+import { backupDue, csvExportName, localDay, manualBackupName, nextBackupAt, stampedBackupName } from "@/utils/backup-files";
+import { formatDisplayDate, toISODate } from "@/utils/dates";
 import { CURRENCIES, type CurrencyCode } from "@/utils/currency";
 import { EMAIL_MAX, isValidEmail, NAME_MAX } from "@/utils/validation";
 import Constants from "expo-constants";
 import * as Crypto from "expo-crypto";
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import {
   Alert,
   Modal,
@@ -56,13 +55,24 @@ type Editor = "name" | "email" | "currency" | null;
 
 const DELETE_CODE_SHA256 = "3922d8ddcfc0c1e25e55989705786197eff65bbcb460590863b23562ac0dc79c";
 
+const ACCENT_CHOICES = [
+  "#16a34a",
+  "#2563eb",
+  "#7c3aed",
+  "#d97706",
+  "#ea580c",
+  "#0f766e",
+  "#be185d",
+  "#334155",
+] as const;
+
 export default function SettingScreen() {
   const colors = useAppColors();
   const { showToast } = useToast();
   const profile = useProfile();
   const settings = useSettings();
   const { transactions, clearAll, replaceTransactions } = useTransactions();
-  const { wallets, transfers, clearWallets, replaceWallets } = useWallets();
+  const { wallets, transfers, clearWallets, replaceWallets, setDefaultWallet } = useWallets();
   const {
     monthlyBudget,
     categoryLimits,
@@ -84,13 +94,15 @@ export default function SettingScreen() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteCode, setDeleteCode] = useState("");
   const [deleteError, setDeleteError] = useState("");
-  const [backupHistory, setBackupHistory] = useState<ListedBackup[]>([]);
   const [backupNote, setBackupNote] = useState("");
+  const [currencyQuery, setCurrencyQuery] = useState("");
+  const [accentDraft, setAccentDraft] = useState(settings.accent);
 
   if (profile.ready && settings.ready && !applied) {
     setName(profile.name.trim());
     setEmail(profile.email.trim());
     setCurrency(settings.currency);
+    setAccentDraft(settings.accent);
     setApplied(true);
   }
 
@@ -103,16 +115,31 @@ export default function SettingScreen() {
   const currencyLabel =
     CURRENCIES.find((item) => item.code === settings.currency)?.label ??
     "AUD ($)";
-  const currentBackup = (): BackupData => ({
-    app: "ExpenseTracker",
-    appVersion: version,
-    exportedAt: new Date().toISOString(),
-    transactions,
-    wallets,
-    transfers,
-    budget: { monthlyBudget, categoryLimits, monthPlans, goals, autocuts },
-    settings: { currency: settings.currency },
-  });
+  const currentBackup = (): BackupData =>
+    snapshotBackup({
+      appVersion: version,
+      transactions,
+      wallets,
+      transfers,
+      budget: { monthlyBudget, categoryLimits, monthPlans, goals, autocuts },
+      settings: {
+        currency: settings.currency,
+        themePreference: settings.themePreference,
+        accent: settings.accent || undefined,
+        dateFormat: settings.dateFormat,
+        decimals: settings.decimals,
+        groupDigits: settings.groupDigits,
+      },
+      profile: {
+        name: profile.name,
+        displayName: profile.displayName,
+        email: profile.email,
+        phone: profile.phone,
+        city: profile.city,
+        hideBalances: profile.hideBalances,
+        defaultTransactionType: profile.defaultTransactionType,
+      },
+    });
 
   const shareFile = async (filename: string, contents: string, mimeType: string) => {
     try {
@@ -131,42 +158,6 @@ export default function SettingScreen() {
       settings.currency,
     );
   };
-
-  const refreshBackups = async () => {
-    if (!settings.backupFolderUri) {
-      setBackupHistory([]);
-      setBackupNote("");
-      return;
-    }
-    try {
-      setBackupHistory(await listBackups(settings.backupFolderUri));
-      setBackupNote("");
-    } catch (error) {
-      setBackupNote(error instanceof Error ? error.message : "Could not read the backup folder.");
-    }
-  };
-
-  useEffect(() => {
-    const folder = settings.backupFolderUri;
-    if (!folder) return;
-    let cancelled = false;
-    listBackups(folder).then(
-      (files) => {
-        if (!cancelled) {
-          setBackupHistory(files);
-          setBackupNote("");
-        }
-      },
-      (error: unknown) => {
-        if (!cancelled) {
-          setBackupNote(error instanceof Error ? error.message : "Could not read the backup folder.");
-        }
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [settings.backupFolderUri, settings.lastBackupOn]);
 
   const chooseFolder = async () => {
     try {
@@ -234,76 +225,74 @@ export default function SettingScreen() {
           notify("That backup name already exists. Try again in a minute.", "error");
           return;
         }
-        notify(`Saved ${filename} in Documents/ExpenseTracker/Backups.`);
-        void refreshBackups();
+        notify("JSON export saved in Documents/ExpenseTracker/Backups.");
       })
       .catch((error: unknown) => {
         notify(error instanceof Error ? error.message : "Could not save the JSON backup.", "error");
       });
   };
 
-  const backupNow = () => {
-    if (!settings.backupFolderUri) {
-      notify("Choose the Documents folder first.", "error");
-      return;
-    }
-    const day = localDay();
-    const write = (overwrite: boolean) => {
-      void saveAutomaticBackup(settings.backupFolderUri, currentBackup(), day, overwrite)
-        .then((result) => {
-          if (result.status === "exists") {
-            Alert.alert(
-              "Replace today's backup?",
-              `${result.filename} is already in Documents/ExpenseTracker/Backups.`,
-              [
-                { text: "Keep it", style: "cancel" },
-                { text: "Replace", onPress: () => write(true) },
-              ],
-            );
-            return;
-          }
-          settings.updateSettings({ lastBackupOn: day, lastBackupError: "" });
-          notify(`Saved ${result.filename}.`);
-          void refreshBackups();
-        })
-        .catch((error: unknown) => {
-          const message = error instanceof Error ? error.message : "Could not save today's backup.";
-          settings.updateSettings({ lastBackupError: message });
-          notify(message, "error");
-        });
-    };
-    write(false);
+  const backupWhen = (iso: string) => {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return "None";
+    const hours = String(date.getHours()).padStart(2, "0");
+    const minutes = String(date.getMinutes()).padStart(2, "0");
+    return `${formatDisplayDate(toISODate(date))} ${hours}:${minutes}`;
   };
 
-  const restoreListed = (item: ListedBackup) => {
-    Alert.alert(
-      "Restore this backup?",
-      "This replaces the records on this phone. A private recovery copy is saved first.",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Restore",
-          style: "destructive",
-          onPress: () => {
-            void (async () => {
-              try {
-                const text = await readBackupFile(item.uri);
-                const parsed = parseBackup(text);
-                if ("error" in parsed) {
-                  notify(parsed.error, "error");
-                  return;
-                }
-                await writeRecoveryBackup(JSON.stringify(currentBackup()));
-                applyBackup(parsed.backup, parsed.backup.settings.currency);
-                notify(`Restored ${item.name}.`);
-              } catch (error) {
-                notify(error instanceof Error ? error.message : "Could not restore that backup.", "error");
-              }
-            })();
-          },
-        },
-      ],
-    );
+  const markBackupSaved = () => {
+    settings.updateSettings({
+      lastBackupAt: new Date().toISOString(),
+      lastBackupOn: localDay(),
+      lastBackupError: "",
+    });
+  };
+
+  const enableAutomatic = async () => {
+    if (settings.automaticBackup) {
+      settings.updateSettings({ automaticBackup: false });
+      notify("Automatic backup is off.");
+      return;
+    }
+    if (!settings.backupFolderUri) {
+      try {
+        const uri = await chooseExpenseTrackerFolder();
+        if (!uri) {
+          notify(
+            "Android will not open Documents until you allow it once. Automatic backup stays off.",
+            "error",
+          );
+          return;
+        }
+        settings.updateSettings({ automaticBackup: true, backupFolderUri: uri, lastBackupError: "" });
+        notify("Automatic backup is on.");
+      } catch (error) {
+        notify(error instanceof Error ? error.message : "Could not use the Documents folder.", "error");
+      }
+      return;
+    }
+    settings.updateSettings({ automaticBackup: true, lastBackupError: "" });
+    notify("Automatic backup is on.");
+  };
+
+  const backupNow = () => {
+    if (!settings.backupFolderUri) {
+      notify("Allow the Documents folder once before backing up.", "error");
+      return;
+    }
+    setBackupNote("");
+    void saveAutomaticBackup(settings.backupFolderUri, currentBackup(), stampedBackupName())
+      .then((result) => {
+        if (result.status !== "written" && result.status !== "exists") return;
+        markBackupSaved();
+        notify(result.status === "exists" ? "A backup from this minute is already saved." : "Backup saved.");
+      })
+      .catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : "Could not save the backup.";
+        settings.updateSettings({ lastBackupError: message });
+        setBackupNote(message);
+        notify(message, "error");
+      });
   };
 
   const startImport = async () => {
@@ -325,7 +314,16 @@ export default function SettingScreen() {
     replaceTransactions(backup.transactions);
     replaceWallets(backup.wallets, backup.transfers);
     replaceBudget(backup.budget);
-    if (currency) settings.updateSettings({ currency });
+    if (!currency) return;
+    settings.updateSettings({
+      currency,
+      ...(backup.settings.themePreference ? { themePreference: backup.settings.themePreference } : {}),
+      ...(backup.settings.accent !== undefined ? { accent: backup.settings.accent } : {}),
+      ...(backup.settings.dateFormat ? { dateFormat: backup.settings.dateFormat } : {}),
+      ...(backup.settings.decimals ? { decimals: backup.settings.decimals } : {}),
+      ...(backup.settings.groupDigits !== undefined ? { groupDigits: backup.settings.groupDigits } : {}),
+    });
+    if (backup.profile) profile.updateProfile(backup.profile);
   };
 
   const applyImport = async (mode: "replace" | "merge") => {
@@ -493,65 +491,228 @@ export default function SettingScreen() {
             </Pressable>
           </Section>
 
+          <Section label="APPEARANCE">
+            <ThemedText style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>
+              Light and dark stay on the sun and moon button in the header.
+            </ThemedText>
+            <ThemedText style={[styles.blockLabel, { color: colors.text }]}>Accent colour</ThemedText>
+            <View style={styles.colors}>
+              {ACCENT_CHOICES.map((color) => {
+                const selected = (settings.accent || colors.green) === color;
+                return (
+                  <Pressable
+                    key={color}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Accent ${color}`}
+                    onPress={() => {
+                      setAccentDraft(color);
+                      settings.updateSettings({ accent: color });
+                    }}
+                    style={[
+                      styles.swatch,
+                      { backgroundColor: color },
+                      selected && { borderColor: colors.text },
+                    ]}
+                  />
+                );
+              })}
+            </View>
+            <TextField
+              value={accentDraft}
+              onChange={setAccentDraft}
+              placeholder="#16a34a"
+              autoCapitalize="none"
+              maxLength={7}
+              accessibilityLabel="Custom accent colour"
+            />
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                if (!/^#[0-9a-fA-F]{6}$/.test(accentDraft)) {
+                  notify("Enter a colour like #16a34a.", "error");
+                  return;
+                }
+                settings.updateSettings({ accent: accentDraft });
+                notify("Accent colour saved.");
+              }}
+              style={[styles.save, { backgroundColor: colors.accent }]}
+            >
+              <ThemedText style={[styles.saveText, { color: colors.accentText }]}>Use this colour</ThemedText>
+            </Pressable>
+          </Section>
+
+          <Section label="DISPLAY">
+            <ThemedText style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>
+              Hidden amounts use the same mask on the dashboard, reports, and wallets.
+            </ThemedText>
+            <View style={styles.exportRow}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => profile.updateProfile({ hideBalances: !profile.hideBalances })}
+                style={[styles.save, { backgroundColor: colors.bgInner, flex: 1 }]}
+              >
+                <ThemedText style={[styles.saveText, { color: colors.text }]}>
+                  {profile.hideBalances ? "Show balances" : "Hide balances"}
+                </ThemedText>
+              </Pressable>
+            </View>
+            <ThemedText style={[styles.blockLabel, { color: colors.text }]}>Decimals</ThemedText>
+            <View style={styles.choiceWrap}>
+              {(
+                [
+                  ["auto", "Automatic"],
+                  ["always", "Always 2"],
+                  ["never", "Whole numbers"],
+                ] as const
+              ).map(([id, label]) => (
+                <Choice
+                  key={id}
+                  label={label}
+                  selected={settings.decimals === id}
+                  onPress={() => settings.updateSettings({ decimals: id })}
+                />
+              ))}
+            </View>
+            <Choice
+              label={settings.groupDigits ? "Grouped numbers (1,234)" : "Plain numbers (1234)"}
+              selected={settings.groupDigits}
+              onPress={() => settings.updateSettings({ groupDigits: !settings.groupDigits })}
+            />
+          </Section>
+
+          <Section label="REGIONAL">
+            <ThemedText style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>
+              Currency changes how amounts are labelled. Existing amounts are not converted.
+            </ThemedText>
+            <AccountRow
+              icon="currency"
+              tone={colors.amber}
+              label="CURRENCY"
+              value={currencyLabel}
+              onPress={() => {
+                setCurrencyQuery("");
+                setEditor("currency");
+              }}
+            />
+            <ThemedText style={[styles.blockLabel, { color: colors.text }]}>Date format</ThemedText>
+            <View style={styles.choiceWrap}>
+              {(
+                [
+                  ["DMY", "DD/MM/YYYY"],
+                  ["MDY", "MM/DD/YYYY"],
+                  ["ISO", "YYYY-MM-DD"],
+                ] as const
+              ).map(([id, label]) => (
+                <Choice
+                  key={id}
+                  label={label}
+                  selected={settings.dateFormat === id}
+                  onPress={() => settings.updateSettings({ dateFormat: id })}
+                />
+              ))}
+            </View>
+          </Section>
+
+          <Section label="WALLETS AND TRANSACTIONS">
+            <ThemedText style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>
+              The default wallet is used for a new transaction. Older transactions keep their wallet.
+            </ThemedText>
+            {wallets.filter((wallet) => !wallet.archived).length === 0 ? (
+              <ThemedText style={{ color: colors.muted }}>Add a wallet before choosing a default.</ThemedText>
+            ) : (
+              <View style={styles.choiceWrap}>
+                {wallets
+                  .filter((wallet) => !wallet.archived)
+                  .map((wallet) => (
+                    <Choice
+                      key={wallet.id}
+                      label={wallet.name}
+                      selected={wallet.isDefault}
+                      onPress={() => {
+                        setDefaultWallet(wallet.id);
+                        notify(`${wallet.name} is the default wallet.`);
+                      }}
+                    />
+                  ))}
+              </View>
+            )}
+            <ThemedText style={[styles.blockLabel, { color: colors.text }]}>Default type</ThemedText>
+            <View style={styles.choiceWrap}>
+              <Choice
+                label="Expense"
+                selected={profile.defaultTransactionType === "expense"}
+                onPress={() => profile.updateProfile({ defaultTransactionType: "expense" })}
+              />
+              <Choice
+                label="Income"
+                selected={profile.defaultTransactionType === "income"}
+                onPress={() => profile.updateProfile({ defaultTransactionType: "income" })}
+              />
+            </View>
+          </Section>
+
           <Section label="BACKUPS">
             <ThemedText style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>
-              Choose the Documents folder once. ExpenseTracker adds Documents/ExpenseTracker/Backups, which you can open in Samsung My Files. The daily file is written the next time you open the app. Android does not keep a backup timer running after the app closes, including when Samsung battery saving stops background work.
+              Files stay in Documents/ExpenseTracker/Backups. Android cannot open Documents until you allow it once. A new backup is due about every 12 hours. That time is an estimate: Android may wait until the app is open.
             </ThemedText>
             <Pressable
               accessibilityRole="button"
-              onPress={() => void chooseFolder()}
-              style={[styles.save, { backgroundColor: colors.blue }]}
+              onPress={() => void enableAutomatic()}
+              style={[styles.save, { backgroundColor: settings.automaticBackup ? colors.accent : colors.bgInner }]}
             >
-              <ThemedText style={[styles.saveText, { color: colors.onAccent }]}>
-                {settings.backupFolderUri ? "Change Documents folder" : "Choose Documents folder"}
+              <ThemedText
+                style={[styles.saveText, { color: settings.automaticBackup ? colors.accentText : colors.text }]}
+              >
+                {settings.automaticBackup ? "Automatic backup on" : "Automatic backup off"}
               </ThemedText>
             </Pressable>
             <ThemedText style={{ color: colors.text }}>
-              Last successful backup: {settings.lastBackupOn || "None"}
+              Destination: {settings.backupFolderUri ? "Documents/ExpenseTracker/Backups" : "Not set"}
+            </ThemedText>
+            <ThemedText style={{ color: colors.text }}>
+              Last successful backup: {settings.lastBackupAt ? backupWhen(settings.lastBackupAt) : "None"}
             </ThemedText>
             <ThemedText style={{ color: colors.text }}>
               Next backup:{" "}
-              {settings.backupFolderUri
-                ? settings.lastBackupOn === localDay()
-                  ? "Tomorrow, the next time you open the app."
-                  : "The next time you open the app."
-                : "Choose the Documents folder first."}
+              {!settings.automaticBackup
+                ? "Off"
+                : !settings.backupFolderUri
+                  ? "Allow Documents once"
+                  : backupDue(settings.lastBackupAt)
+                    ? "Due now, while the app is open"
+                    : `About ${backupWhen(nextBackupAt(settings.lastBackupAt).toISOString())}`}
             </ThemedText>
             <ThemedText style={{ color: settings.lastBackupError ? colors.red : colors.muted }}>
-              Status: {settings.lastBackupError || (settings.lastBackupOn ? "Saved" : "Not saved yet")}
+              Status: {settings.lastBackupError || (settings.lastBackupAt ? "Saved" : "Not saved yet")}
             </ThemedText>
+            {!settings.backupFolderUri || settings.lastBackupError ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => void chooseFolder()}
+                style={[styles.save, { backgroundColor: colors.blue }]}
+              >
+                <ThemedText style={[styles.saveText, { color: colors.onAccent }]}>
+                  {settings.backupFolderUri ? "Choose folder again" : "Allow Documents folder"}
+                </ThemedText>
+              </Pressable>
+            ) : null}
             <View style={styles.exportRow}>
               <Pressable
                 accessibilityRole="button"
                 onPress={backupNow}
                 style={[styles.save, { backgroundColor: colors.green, flex: 1 }]}
               >
-                <ThemedText style={[styles.saveText, { color: colors.onAccent }]}>
-                  Backup now
-                </ThemedText>
+                <ThemedText style={[styles.saveText, { color: colors.onAccent }]}>Back up now</ThemedText>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => void startImport()}
+                style={[styles.save, { backgroundColor: colors.bgInner, flex: 1 }]}
+              >
+                <ThemedText style={[styles.saveText, { color: colors.text }]}>Restore backup</ThemedText>
               </Pressable>
             </View>
-            {backupNote ? (
-              <ThemedText style={{ color: colors.red }}>{backupNote}</ThemedText>
-            ) : null}
-            {backupHistory.length === 0 ? (
-              <ThemedText style={{ color: colors.muted }}>No backup files yet.</ThemedText>
-            ) : (
-              backupHistory.map((item) => (
-                <Pressable
-                  key={item.uri}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Restore ${item.name}`}
-                  onPress={() => restoreListed(item)}
-                  style={[styles.save, { backgroundColor: colors.bgInner }]}
-                >
-                  <ThemedText style={{ color: colors.text, fontWeight: "700" }}>{item.name}</ThemedText>
-                  <ThemedText style={{ color: colors.muted }}>
-                    {item.automatic ? "Daily" : "Manual"} · {formatBytes(item.size)}
-                  </ThemedText>
-                </Pressable>
-              ))
-            )}
+            {backupNote ? <ThemedText style={{ color: colors.red }}>{backupNote}</ThemedText> : null}
           </Section>
 
           <Section label="DATA CONTROL">
@@ -559,7 +720,7 @@ export default function SettingScreen() {
               Export transactions
             </ThemedText>
             <ThemedText style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>
-              On this phone, CSV files are saved in Documents/ExpenseTracker and manual JSON files are saved in Documents/ExpenseTracker/Backups. Daily backups are not replaced by these exports.
+              On this phone, CSV files are saved in Documents/ExpenseTracker and manual JSON files are saved in Documents/ExpenseTracker/Backups. Automatic backups are separate files and are not replaced by these exports.
             </ThemedText>
             <View style={styles.exportRow}>
               <ExportButton
@@ -779,7 +940,18 @@ export default function SettingScreen() {
         title="Primary currency"
         onClose={() => setEditor(null)}
       >
-        {CURRENCIES.map((item) => (
+        <TextField
+          value={currencyQuery}
+          onChange={setCurrencyQuery}
+          placeholder="Search code or symbol"
+          autoCapitalize="none"
+          accessibilityLabel="Search currencies"
+        />
+        {CURRENCIES.filter((item) => {
+          const needle = currencyQuery.trim().toLowerCase();
+          if (!needle) return true;
+          return `${item.code} ${item.symbol} ${item.label}`.toLowerCase().includes(needle);
+        }).map((item) => (
           <Choice
             key={item.code}
             label={item.label}
@@ -795,12 +967,6 @@ export default function SettingScreen() {
 
     </View>
   );
-}
-
-function formatBytes(size: number) {
-  if (size < 1024) return `${size} B`;
-  if (size < 1024 * 1024) return `${Math.round(size / 102.4) / 10} KB`;
-  return `${Math.round(size / (1024 * 102.4)) / 10} MB`;
 }
 
 function Section({ label, children }: { label: string; children: ReactNode }) {
@@ -918,13 +1084,13 @@ function Choice({
       style={[
         styles.choice,
         {
-          borderColor: selected ? colors.green : colors.grid,
-          backgroundColor: selected ? colors.incomeTint : colors.bgInner,
+          borderColor: selected ? colors.accent : colors.grid,
+          backgroundColor: selected ? `${colors.accent}22` : colors.bgInner,
         },
       ]}
     >
       <ThemedText
-        style={{ color: selected ? colors.green : colors.text, fontWeight: "700" }}
+        style={{ color: selected ? colors.accent : colors.text, fontWeight: "700" }}
       >
         {selected ? "✓ " : ""}
         {label}
@@ -1142,4 +1308,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     justifyContent: "center",
   },
+  choiceWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  colors: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  swatch: { width: 32, height: 32, borderRadius: 16, borderWidth: 2, borderColor: "transparent" },
 });

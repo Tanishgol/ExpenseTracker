@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  Clipboard,
   FlatList,
   Modal,
   Pressable,
@@ -19,7 +20,7 @@ import { AppSpacing, BottomTabInset } from "@/constants/theme";
 import { useCurrency } from "@/hooks/use-currency";
 import { useAppColors } from "@/hooks/theme-preference";
 import { EXPENSE_CATEGORIES, INCOME_CATEGORIES } from "@/constants/categories";
-import { formatLongDate, parseISODate } from "@/utils/dates";
+import { formatDisplayDate, formatLongDate, parseISODate } from "@/utils/dates";
 import { isTransfer, type TransactionRecord } from "@/types/transaction";
 
 type TypeFilter = "all" | "income" | "expense" | "transfer";
@@ -66,13 +67,8 @@ function SlidersIcon({ color }: { color: string }) {
 function dayHeading(isoDate: string): string {
   const date = parseISODate(isoDate);
   if (Number.isNaN(date.getTime())) return isoDate;
-  const sameYear = date.getFullYear() === new Date().getFullYear();
-  return date.toLocaleDateString("en-GB", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    ...(sameYear ? {} : { year: "numeric" as const }),
-  });
+  const weekday = date.toLocaleDateString("en-GB", { weekday: "long" });
+  return `${weekday}, ${formatDisplayDate(isoDate)}`;
 }
 
 function signedAmount(
@@ -84,7 +80,10 @@ function signedAmount(
 }
 
 function matches(tx: TransactionRecord, needle: string) {
-  return [tx.title, tx.description, tx.category].join(" ").toLowerCase().includes(needle);
+  return [tx.title, tx.description, tx.category, tx.reference ?? ""]
+    .join(" ")
+    .toLowerCase()
+    .includes(needle);
 }
 
 function subtitle(tx: TransactionRecord, walletName?: string): string {
@@ -216,7 +215,7 @@ export default function TransactionScreen() {
       );
       return;
     }
-    router.push(`/add-transaction?id=${encodeURIComponent(tx.id)}` as Href);
+    router.push(`/add-transaction?id=${encodeURIComponent(tx.id)}&edit=1` as Href);
   };
 
   const emptyText =
@@ -260,7 +259,7 @@ export default function TransactionScreen() {
                 <KeyboardField
                   value={query}
                   onChangeText={setQuery}
-                  placeholder="Search title or description"
+                  placeholder="Search title, note, or reference"
                   placeholderTextColor={colors.muted}
                   autoCapitalize="none"
                   autoCorrect={false}
@@ -556,6 +555,7 @@ function TransactionSheet({
 }) {
   const colors = useAppColors();
   const insets = useSafeAreaInsets();
+  const { showToast } = useToast();
   const { wallets } = useWallets();
   const formatAmount = useCurrency().format;
   const income = transaction?.type === "income";
@@ -628,6 +628,19 @@ function TransactionSheet({
               {signedAmount(transaction.amount, Boolean(income), formatAmount)}
             </ThemedText>
 
+            {transaction.reference ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Copy reference ${transaction.reference}`}
+                onPress={() => {
+                  Clipboard.setString(transaction.reference ?? "");
+                  showToast("Reference copied.", "success");
+                }}
+              >
+                <Detail label="Reference" value={transaction.reference} />
+                <ThemedText style={{ color: colors.accent, fontWeight: "700" }}>Copy</ThemedText>
+              </Pressable>
+            ) : null}
             <Detail label="Date" value={formatLongDate(transaction.date)} />
             <Detail
               label="Wallet"

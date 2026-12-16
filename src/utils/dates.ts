@@ -1,18 +1,3 @@
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-];
-
 export function toISODate(date: Date): string {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -29,21 +14,31 @@ export function parseISODate(value: string): Date {
   return new Date(year, (month || 1) - 1, day || 1);
 }
 
-export function formatLongDate(isoDate: string): string {
+export type DateFormat = "DMY" | "MDY" | "ISO";
+
+let activeDateFormat: DateFormat = "DMY";
+
+export function setActiveDateFormat(format: DateFormat) {
+  activeDateFormat = format;
+}
+
+function numericDate(isoDate: string, format: DateFormat): string {
   const date = parseISODate(isoDate);
-  if (Number.isNaN(date.getTime())) return isoDate;
-  return date.toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  });
+  if (Number.isNaN(date.getTime()) || toISODate(date) !== isoDate) return isoDate;
+  const day = String(date.getDate()).padStart(2, "0");
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const year = String(date.getFullYear());
+  if (format === "MDY") return `${month}/${day}/${year}`;
+  if (format === "ISO") return isoDate;
+  return `${day}/${month}/${year}`;
+}
+
+export function formatLongDate(isoDate: string): string {
+  return numericDate(isoDate, activeDateFormat);
 }
 
 export function formatDisplayDate(isoDate: string): string {
-  const date = parseISODate(isoDate);
-  if (Number.isNaN(date.getTime())) return isoDate;
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${day} ${MONTHS[date.getMonth()]} ${date.getFullYear()}`;
+  return numericDate(isoDate, activeDateFormat);
 }
 
 export function isValidISODate(value: string): boolean {

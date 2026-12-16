@@ -9,7 +9,8 @@ import {
 
 import { STORAGE_KEYS } from "@/constants/storage";
 import { loadJson, saveJson } from "@/services/storage/persist";
-import { isCurrencyCode, type CurrencyCode } from "@/utils/currency";
+import { isCurrencyCode, setActiveMoneyFormat, type CurrencyCode, type DecimalDisplay } from "@/utils/currency";
+import { setActiveDateFormat, type DateFormat } from "@/utils/dates";
 
 export type ThemePreference = "light" | "dark";
 
@@ -17,8 +18,14 @@ export type AppSettings = {
   themePreference: ThemePreference;
   currency: CurrencyCode;
   backupFolderUri: string;
+  automaticBackup: boolean;
   lastBackupOn: string;
+  lastBackupAt: string;
   lastBackupError: string;
+  accent: string;
+  dateFormat: DateFormat;
+  decimals: DecimalDisplay;
+  groupDigits: boolean;
 };
 
 type SettingsValue = AppSettings & {
@@ -32,8 +39,14 @@ const DEFAULTS: AppSettings = {
   themePreference: "light",
   currency: "AUD",
   backupFolderUri: "",
+  automaticBackup: false,
   lastBackupOn: "",
+  lastBackupAt: "",
   lastBackupError: "",
+  accent: "",
+  dateFormat: "DMY",
+  decimals: "auto",
+  groupDigits: true,
 };
 
 function savedTheme(value: unknown): ThemePreference {
@@ -42,6 +55,27 @@ function savedTheme(value: unknown): ThemePreference {
 
 function savedCurrency(value: unknown): CurrencyCode {
   return isCurrencyCode(value) ? value : "AUD";
+}
+
+function savedDateFormat(value: unknown): DateFormat {
+  return value === "MDY" || value === "ISO" || value === "DMY" ? value : "DMY";
+}
+
+function savedDecimals(value: unknown): DecimalDisplay {
+  return value === "always" || value === "never" || value === "auto" ? value : "auto";
+}
+
+function savedAccent(value: unknown): string {
+  return typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value) ? value : "";
+}
+
+function savedBackupAt(at: unknown, day: unknown): string {
+  if (typeof at === "string" && !Number.isNaN(Date.parse(at))) return at;
+  if (typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day)) {
+    const [year, month, date] = day.split("-").map(Number);
+    return new Date(year, month - 1, date, 23, 59, 0, 0).toISOString();
+  }
+  return "";
 }
 
 const SettingsContext = createContext<SettingsValue | null>(null);
@@ -59,8 +93,19 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
           themePreference: savedTheme(stored.themePreference),
           currency: savedCurrency(stored.currency),
           backupFolderUri: typeof stored.backupFolderUri === "string" ? stored.backupFolderUri : "",
+          automaticBackup:
+            stored.automaticBackup === false
+              ? false
+              : stored.automaticBackup === true
+                ? true
+                : Boolean(stored.backupFolderUri),
           lastBackupOn: typeof stored.lastBackupOn === "string" ? stored.lastBackupOn : "",
+          lastBackupAt: savedBackupAt(stored.lastBackupAt, stored.lastBackupOn),
           lastBackupError: typeof stored.lastBackupError === "string" ? stored.lastBackupError : "",
+          accent: savedAccent(stored.accent),
+          dateFormat: savedDateFormat(stored.dateFormat),
+          decimals: savedDecimals(stored.decimals),
+          groupDigits: stored.groupDigits !== false,
         });
       }
       setReady(true);
@@ -74,6 +119,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     if (!ready) return;
     saveJson(STORAGE_KEY, settings);
   }, [ready, settings]);
+
+  setActiveDateFormat(settings.dateFormat);
+  setActiveMoneyFormat({ decimals: settings.decimals, grouping: settings.groupDigits });
 
   const value = useMemo<SettingsValue>(
     () => ({

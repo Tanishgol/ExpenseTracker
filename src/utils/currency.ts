@@ -21,7 +21,19 @@ export function currencyByCode(code: string | null | undefined): CurrencySpec {
   return CURRENCIES.find((item) => item.code === code) ?? DEFAULT_CURRENCY;
 }
 
+export type DecimalDisplay = "auto" | "always" | "never";
+
+let decimalDisplay: DecimalDisplay = "auto";
+let groupDigits = true;
+
+export function setActiveMoneyFormat(next: { decimals: DecimalDisplay; grouping: boolean }) {
+  decimalDisplay = next.decimals;
+  groupDigits = next.grouping;
+}
+
 function fractionDigits(amount: number): 0 | 2 {
+  if (decimalDisplay === "always") return 2;
+  if (decimalDisplay === "never") return 0;
   return Math.round(Math.abs(amount) * 100) % 100 === 0 ? 0 : 2;
 }
 
@@ -30,7 +42,8 @@ function groupedNumber(amount: number, currency: CurrencySpec): string {
   const digits = fractionDigits(abs);
   return new Intl.NumberFormat(currency.locale, {
     minimumFractionDigits: digits,
-    maximumFractionDigits: 2,
+    maximumFractionDigits: digits,
+    useGrouping: groupDigits,
   }).format(abs);
 }
 
@@ -52,7 +65,8 @@ export function formatCompactCurrency(
   const sign = amount < 0 ? "-" : "";
   const number = new Intl.NumberFormat(currency.locale, {
     notation: "compact",
-    maximumFractionDigits: 1,
+    maximumFractionDigits: decimalDisplay === "never" ? 0 : 1,
+    useGrouping: groupDigits,
   }).format(Math.abs(amount));
   return `${sign}${currency.symbol}${number}`;
 }

@@ -8,8 +8,16 @@ import {
 } from "react";
 
 import { STORAGE_KEYS } from "@/constants/storage";
-import { isSampleId, withoutLegacyTransactions } from "@/services/storage/legacy-sample";
+import { isSampleId } from "@/services/storage/legacy-sample";
 import { loadJson, saveJson } from "@/services/storage/persist";
+import {
+  appendTransaction,
+  deleteTransactionRecord,
+  migrateTransactions,
+  updateTransactionRecord,
+} from "@/utils/transaction-id";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Crypto from "expo-crypto";
 import type {
   NewTransaction,
   TransactionItem,
@@ -72,14 +80,28 @@ export function TransactionsProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    loadJson<TransactionRecord[]>(STORAGE_KEY).then((stored) => {
+    loadJson<unknown[]>(STORAGE_KEY).then(async (stored) => {
       if (cancelled) return;
-      const cleaned = Array.isArray(stored) ? withoutLegacyTransactions(stored) : [];
-      setTransactions(
-        cleaned.filter(
-          (tx) => !isSampleId(tx.id) && !isSampleId(tx.recurringId) && !isSampleId(tx.transferId),
-        ),
-      );
+      const list = Array.isArray(stored) ? stored : [];
+      const eligible = list.filter((item) => {
+        if (!item || typeof item !== "object" || Array.isArray(item)) return true;
+        const row = item as { id?: unknown; recurringId?: unknown; transferId?: unknown };
+        if (typeof row.id === "string" && /^\d+$/.test(row.id)) return false;
+        if (typeof row.id === "number") return false;
+        const id = typeof row.id === "string" ? row.id : undefined;
+        const recurringId = typeof row.recurringId === "string" ? row.recurringId : undefined;
+        const transferId = typeof row.transferId === "string" ? row.transferId : undefined;
+        return !isSampleId(id) && !isSampleId(recurringId) && !isSampleId(transferId);
+      });
+      const migrated = migrateTransactions(eligible, () => Crypto.randomUUID());
+      if (migrated.changed) {
+        const prior = await AsyncStorage.getItem(STORAGE_KEYS.transactionMigrationBackup);
+        if (prior == null) {
+          await AsyncStorage.setItem(STORAGE_KEYS.transactionMigrationBackup, JSON.stringify(list));
+        }
+      }
+      if (cancelled) return;
+      setTransactions(migrated.records);
       setReady(true);
     });
     return () => {
@@ -100,14 +122,9 @@ export function TransactionsProvider({ children }: { children: ReactNode }) {
       ready,
       transactions: sorted,
       addTransaction: async (input) => {
-        const record: TransactionRecord = {
-          ...input,
-          id:
-            input.id ??
-            `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-          createdAt: input.createdAt ?? new Date().toISOString(),
-        };
+        let record!: TransactionRecord;
         setTransactions((current) => {
+          record = appendTransaction(current, input, () => Crypto.randomUUID());
           const duplicate = current.some(
             (tx) =>
               record.recurringId &&
@@ -120,45 +137,38 @@ export function TransactionsProvider({ children }: { children: ReactNode }) {
         return record;
       },
       addTransactions: (inputs) => {
-        const records: TransactionRecord[] = inputs.map((input) => ({
-          ...input,
-          id:
-            input.id ??
-            `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-          createdAt: input.createdAt ?? new Date().toISOString(),
-        }));
+        let records: TransactionRecord[] = [];
         setTransactions((current) => {
-          const ids = new Set(current.map((tx) => tx.id));
-          const next = records.filter((record) => !ids.has(record.id));
+          const next: TransactionRecord[] = [];
+          let growing = current;
+          for (const input of inputs) {
+            const record = appendTransaction(growing, input, () => Crypto.randomUUID());
+            const duplicate = growing.some(
+              (tx) =>
+                record.recurringId &&
+                tx.recurringId === record.recurringId &&
+                tx.occurrenceDate === record.occurrenceDate,
+            );
+            if (duplicate) continue;
+            next.push(record);
+            growing = [record, ...growing];
+          }
+          records = next;
           return next.length === 0 ? current : [...next, ...current];
         });
         return records;
       },
       updateTransaction: (id, input) => {
-        const current = transactions.find((tx) => tx.id === id);
-        if (!current) {
-          throw new Error("Transaction not found");
-        }
-        const record: TransactionRecord = {
-          ...current,
-          ...input,
-          id: current.id,
-          createdAt: current.createdAt,
-        };
-        setTransactions((items) =>
-          items.map((tx) => (tx.id === id ? record : tx)),
-        );
+        let record!: TransactionRecord;
+        setTransactions((current) => {
+          const next = updateTransactionRecord(current, id, input);
+          record = next.find((tx) => tx.id === id)!;
+          return next;
+        });
         return record;
       },
       removeTransaction: (id) => {
-        setTransactions((current) => {
-          const target = current.find((tx) => tx.id === id);
-          if (!target) return current;
-          if (target.transferId) {
-            return current.filter((tx) => tx.transferId !== target.transferId);
-          }
-          return current.filter((tx) => tx.id !== id);
-        });
+        setTransactions((current) => deleteTransactionRecord(current, id));
       },
       removeTransferTransactions: (transferId) => {
         setTransactions((current) =>
@@ -166,7 +176,8 @@ export function TransactionsProvider({ children }: { children: ReactNode }) {
         );
       },
       clearAll: () => setTransactions([]),
-      replaceTransactions: (records) => setTransactions(records),
+      replaceTransactions: (records) =>
+        setTransactions(migrateTransactions(records, () => Crypto.randomUUID()).records),
       totals: {
         income,
         expenses,

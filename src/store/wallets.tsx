@@ -232,7 +232,6 @@ export function WalletProvider({ children }: { children: ReactNode }) {
         };
         transactionsApi.addTransactions([
           {
-            id: `${id}-out`,
             title: `Transfer to ${to.name}`,
             category: "Transfer",
             type: "expense",
@@ -244,7 +243,6 @@ export function WalletProvider({ children }: { children: ReactNode }) {
             createdAt,
           },
           {
-            id: `${id}-in`,
             title: `Transfer from ${from.name}`,
             category: "Transfer",
             type: "income",

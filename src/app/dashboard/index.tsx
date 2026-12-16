@@ -352,12 +352,12 @@ export default function HomeScreen() {
                     AMOUNT
                   </ThemedText>
                 </View>
-                {recent.map((tx) => {
+                {recent.map((tx, index) => {
                   const isIncome = tx.amount > 0;
                   const transfer = tx.category === "Transfer";
                   return (
                     <View
-                      key={tx.id ?? `${tx.name}-${tx.date}`}
+                      key={tx.id ?? `recent-${tx.name}-${tx.amount}-${index}`}
                       style={[
                         styles.tableRow,
                         { borderBottomColor: colors.grid },
@@ -428,9 +428,9 @@ export default function HomeScreen() {
               </View>
             ) : (
               <View style={styles.transactionList}>
-                {recent.map((tx) => (
+                {recent.map((tx, index) => (
                   <TransactionRow
-                    key={tx.id ?? `${tx.name}-${tx.date}`}
+                    key={tx.id ?? `recent-card-${tx.name}-${tx.amount}-${index}`}
                     tx={tx}
                     variant="card"
                   />

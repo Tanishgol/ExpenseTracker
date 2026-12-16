@@ -12,6 +12,7 @@ import { useTransactions } from "@/store/transactions";
 import { useWallets } from "@/store/wallets";
 import { isValidISODate, todayISO } from "@/utils/dates";
 import { parseAmount, sanitizeAmount } from "@/utils/money";
+import { isTransactionUuid } from "@/utils/transaction-id";
 import { defaultWalletId } from "@/utils/wallets";
 import { router, useLocalSearchParams, type Href } from "expo-router";
 import {
@@ -53,8 +54,11 @@ export default function AddTransactionScreen() {
   const { wallets, ready: walletsReady } = useWallets();  
   const { showToast } = useToast();
   const { defaultTransactionType, ready: profileReady } = useProfile();
-  const params = useLocalSearchParams<{ id?: string | string[] }>();
-  const editId = typeof params.id === "string" ? params.id : params.id?.[0];
+  const params = useLocalSearchParams<{ id?: string | string[]; edit?: string | string[] }>();
+  const rawId = typeof params.id === "string" ? params.id : params.id?.[0];
+  const editFlag = typeof params.edit === "string" ? params.edit : params.edit?.[0];
+  // The Add tab keeps old query params. Edit mode is only an explicit edit=1.
+  const editId = editFlag === "1" && rawId && isTransactionUuid(rawId) ? rawId : undefined;
   const submitting = useRef(false);
   const titleRef = useRef<ComponentRef<typeof TextInput>>(null);
   const noteRef = useRef<ComponentRef<typeof TextInput>>(null);
@@ -111,7 +115,14 @@ export default function AddTransactionScreen() {
     } else {
       setAppliedKey(formKey);
       setType(defaultTransactionType);
+      setTitle("");
+      setCategory("");
+      setAmount("");
+      setDate(todayISO());
+      setPayment("Card");
       setWalletId(fallbackWallet);
+      setNote("");
+      setErrors({});
     }
   }
 
@@ -200,6 +211,7 @@ export default function AddTransactionScreen() {
         showToast("Transaction added successfully!", "success");
       }
       resetForm();
+      router.setParams({ edit: "0", id: "" });
       goBack();
     } catch {
       showToast("Could not save this transaction. Please try again.", "error");
@@ -513,10 +525,10 @@ export default function AddTransactionScreen() {
               onPress={onSubmit}
               style={[
                 styles.save,
-                { backgroundColor: colors.green, opacity: saving ? 0.65 : 1 },
+                { backgroundColor: colors.accent, opacity: saving ? 0.65 : 1 },
               ]}
             >
-              <ThemedText style={[styles.saveText, { color: colors.onAccent }]}>
+              <ThemedText style={[styles.saveText, { color: colors.accentText }]}>
                 {saving
                   ? "Saving..."
                   : editId

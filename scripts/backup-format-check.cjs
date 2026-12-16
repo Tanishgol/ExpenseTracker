@@ -17,7 +17,14 @@ Module._extensions[".ts"] = function (module, filename) {
 };
 
 const { parseBackup, transactionsToCsv, mergeBackup } = require(path.join(root, "src/utils/backup.ts"));
-const { backupsToRemove, automaticBackupName } = require(path.join(root, "src/utils/backup-files.ts"));
+const {
+  backupsToRemove,
+  automaticBackupName,
+  stampedBackupName,
+  backupDue,
+  nextBackupAt,
+  BACKUP_INTERVAL_MS,
+} = require(path.join(root, "src/utils/backup-files.ts"));
 const { isSampleId, isUntouchedSampleBudget } = require(path.join(root, "src/services/storage/legacy-sample.ts"));
 const { buildInsights, summarize, groupByCategory } = require(path.join(root, "src/utils/report.ts"));
 
@@ -72,6 +79,38 @@ const backup = {
 };
 const parsed = parseBackup(JSON.stringify(backup));
 if (parsed.error) throw new Error(parsed.error);
+if (parsed.backup.profile) throw new Error("old backup invented a profile");
+const richer = parseBackup(JSON.stringify({
+  ...backup,
+  settings: { currency: "AUD", dateFormat: "MDY", groupDigits: false, themePreference: "dark" },
+  profile: {
+    name: "Ada",
+    displayName: "Ada",
+    email: "a@b.c",
+    phone: "",
+    city: "",
+    hideBalances: true,
+    defaultTransactionType: "income",
+  },
+}));
+if (richer.error) throw new Error(richer.error);
+if (richer.backup.profile.name !== "Ada" || richer.backup.profile.hideBalances !== true) {
+  throw new Error("profile was dropped from the backup");
+}
+if (richer.backup.settings.dateFormat !== "MDY" || richer.backup.settings.groupDigits !== false) {
+  throw new Error("settings were dropped from the backup");
+}
+const now = Date.parse("2026-12-16T12:00:00");
+if (!backupDue("", now)) throw new Error("a missing backup should be due");
+if (backupDue(new Date(now - 60_000).toISOString(), now)) throw new Error("a fresh backup was due again");
+if (!backupDue(new Date(now - BACKUP_INTERVAL_MS).toISOString(), now)) throw new Error("a 12 hour backup was skipped");
+if (nextBackupAt(new Date(now).toISOString(), now).getTime() - now !== BACKUP_INTERVAL_MS) {
+  throw new Error("next backup was not 12 hours later");
+}
+const stamp = stampedBackupName(new Date(2026, 11, 16, 12, 0));
+if (stamp !== "ExpenseTracker_Backup_20261216_1200.json") throw new Error(stamp);
+const laterStamp = stampedBackupName(new Date(2026, 11, 17, 0, 0));
+if (laterStamp === stamp) throw new Error("12 hours later reused a backup name");
 const broken = parseBackup(JSON.stringify({ ...backup, transfers: [{ ...transfer, amount: 1 }] }));
 if (!broken.error) throw new Error("expected a transfer mismatch to fail");
 const csv = transactionsToCsv(txs, () => "ANZ", "AUD");
@@ -81,6 +120,19 @@ if (!csv.includes("\"milk\"") && csv.includes("milk") && !csv.startsWith("\uFEFF
 if (!csv.includes("Transfer ID")) throw new Error("csv columns missing");
 const merged = mergeBackup(parsed.backup, parsed.backup);
 if (merged.backup.transactions.length !== txs.length) throw new Error("merge duplicated rows");
+const dupTxs = [
+  ...txs.filter((tx) => tx.transferId),
+  { ...txs[0], id: "same", amount: 25 },
+  { ...txs[0], id: "same", amount: 30 },
+];
+const dup = parseBackup(JSON.stringify({ ...backup, transactions: dupTxs }));
+if (dup.error) throw new Error(`duplicate transaction ids should import: ${dup.error}`);
+const mergedDup = mergeBackup(
+  { ...parsed.backup, transactions: txs.filter((tx) => tx.transferId) },
+  dup.backup,
+);
+const kept = mergedDup.backup.transactions.filter((tx) => tx.amount === 25 || tx.amount === 30);
+if (kept.length !== 2 || kept[0].id === kept[1].id) throw new Error("merge dropped a duplicate-id transaction");
 
 const current = summarize(txs.filter((tx) => tx.date.startsWith("2026-02") && !tx.transferId));
 const previous = summarize(txs.filter((tx) => tx.date.startsWith("2026-01") && !tx.transferId));
