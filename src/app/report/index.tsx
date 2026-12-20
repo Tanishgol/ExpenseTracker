@@ -8,8 +8,8 @@ import {
   getBudgetColor,
   getCategoryColor,
 } from "@/constants/theme";
-import { useCurrency } from "@/hooks/use-currency";
 import { useAppColors } from "@/hooks/theme-preference";
+import { useCurrency } from "@/hooks/use-currency";
 import { useMonthlyBudget } from "@/store/budget";
 import { useDisplayAmount } from "@/store/profile";
 import { useTransactions } from "@/store/transactions";
@@ -31,7 +31,7 @@ import {
   summarize,
   type ReportPeriodId,
 } from "@/utils/report";
-import { useMemo, useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Svg, { Circle } from "react-native-svg";
@@ -97,7 +97,10 @@ export default function ReportScreen() {
   const [tab, setTab] = useState<Tab>("spending");
   const [trendIndex, setTrendIndex] = useState(TREND_MONTHS - 1);
 
-  const money = (value: number) => displayAmount(value, formatINR);
+  const money = useCallback(
+    (value: number) => displayAmount(value, formatINR),
+    [displayAmount, formatINR],
+  );
 
   const range = useMemo(() => periodRange(period), [period]);
   const prior = useMemo(() => (range ? previousRange(range) : null), [range]);
@@ -113,89 +116,138 @@ export default function ReportScreen() {
 
   const current = useMemo(() => summarize(currentTx), [currentTx]);
   const previous = useMemo(() => summarize(priorTx), [priorTx]);
-  const expenseCats = useMemo(() => groupByCategory(currentTx, "expense"), [currentTx]);
-  const incomeCats = useMemo(() => groupByCategory(currentTx, "income"), [currentTx]);
-  const priorExpenseCats = useMemo(() => groupByCategory(priorTx, "expense"), [priorTx]);
-
-  const days = dayCount(
-    range,
-    currentTx.map((tx) => tx.date),
+  const expenseCats = useMemo(
+    () => groupByCategory(currentTx, "expense"),
+    [currentTx],
   );
-  const dailySpend = current.expenses / days;
+  const incomeCats = useMemo(
+    () => groupByCategory(currentTx, "income"),
+    [currentTx],
+  );
+  const priorExpenseCats = useMemo(
+    () => groupByCategory(priorTx, "expense"),
+    [priorTx],
+  );
 
-  const recurringSpend = currentTx
-    .filter((tx) => tx.type === "expense" && tx.recurringId && !tx.transferId)
-    .reduce((sum, tx) => sum + tx.amount, 0);
+  const dailySpend = useMemo(() => {
+    const days = dayCount(
+      range,
+      currentTx.map((tx) => tx.date),
+    );
+    return current.expenses / days;
+  }, [current.expenses, currentTx, range]);
+
+  const recurringSpend = useMemo(
+    () =>
+      currentTx
+        .filter((tx) => tx.type === "expense" && tx.recurringId && !tx.transferId)
+        .reduce((sum, tx) => sum + tx.amount, 0),
+    [currentTx],
+  );
+
   const recurringShare =
     current.expenses > 0 ? (recurringSpend / current.expenses) * 100 : 0;
 
-  const topExpenses = currentTx
-    .filter((tx) => tx.type === "expense" && !tx.transferId)
-    .sort((a, b) => b.amount - a.amount)
-    .slice(0, 5);
+  const topExpenses = useMemo(
+    () =>
+      currentTx
+        .filter((tx) => tx.type === "expense" && !tx.transferId)
+        .sort((a, b) => b.amount - a.amount)
+        .slice(0, 5),
+    [currentTx],
+  );
 
   const budget = thisMonth.monthlyBudget;
   const showBudget = period === "this_month" && budget > 0;
   const budgetUsed = showBudget ? (thisMonth.spent / budget) * 100 : 0;
-  const periodLabel = REPORT_PERIODS.find((item) => item.id === period)?.label ?? "This period";
-  const insights = buildInsights({
-    periodLabel,
-    priorLabel: prior ? `${formatDisplayDate(prior.start)} – ${formatDisplayDate(prior.end)}` : null,
-    current,
-    previous: prior ? previous : null,
-    currentCategories: expenseCats,
-    previousCategories: priorExpenseCats,
-    recurringExpense: recurringSpend,
-    budgetLimit: showBudget ? budget : 0,
-    budgetSpent: showBudget ? thisMonth.spent : null,
-    format: money,
-  });
+  const periodLabel =
+    REPORT_PERIODS.find((item) => item.id === period)?.label ?? "This period";
+
+  const insights = useMemo(
+    () =>
+      buildInsights({
+        periodLabel,
+        priorLabel: prior
+          ? `${formatDisplayDate(prior.start)} – ${formatDisplayDate(prior.end)}`
+          : null,
+        current,
+        previous: prior ? previous : null,
+        currentCategories: expenseCats,
+        previousCategories: priorExpenseCats,
+        recurringExpense: recurringSpend,
+        budgetLimit: showBudget ? budget : 0,
+        budgetSpent: showBudget ? thisMonth.spent : null,
+        format: money,
+      }),
+    [
+      budget,
+      current,
+      expenseCats,
+      money,
+      periodLabel,
+      previous,
+      prior,
+      priorExpenseCats,
+      recurringSpend,
+      showBudget,
+      thisMonth.spent,
+    ],
+  );
 
   // Spending slices: top 5 categories plus "Other".
-  const spendTop = expenseCats.slice(0, TOP_N);
-  const spendOther = expenseCats
-    .slice(TOP_N)
-    .reduce((sum, c) => sum + c.amount, 0);
-  const slices: Slice[] = [
-    ...spendTop.map((c) => ({
-      id: c.name,
-      name: c.name,
-      amount: c.amount,
-      color: getCategoryColor(c.name, colors),
-    })),
-    ...(spendOther > 0
-      ? [
-          {
-            id: "remainder",
-            name: "Other",
-            amount: spendOther,
-            color: colors.muted,
-          },
-        ]
-      : []),
-  ].map((s) => ({
-    ...s,
-    share: current.expenses > 0 ? s.amount / current.expenses : 0,
-  }));
+  const slices = useMemo<Slice[]>(() => {
+    const spendTop = expenseCats.slice(0, TOP_N);
+    const spendOther = expenseCats
+      .slice(TOP_N)
+      .reduce((sum, c) => sum + c.amount, 0);
+
+    return [
+      ...spendTop.map((c) => ({
+        id: c.name,
+        name: c.name,
+        amount: c.amount,
+        color: getCategoryColor(c.name, colors),
+      })),
+      ...(spendOther > 0
+        ? [
+            {
+              id: "remainder",
+              name: "Other",
+              amount: spendOther,
+              color: colors.muted,
+            },
+          ]
+        : []),
+    ].map((s) => ({
+      ...s,
+      share: current.expenses > 0 ? s.amount / current.expenses : 0,
+    }));
+  }, [colors, current.expenses, expenseCats]);
 
   // Trends: last 6 calendar months, independent of the selected period.
-  const trend = Array.from({ length: TREND_MONTHS }, (_, i) => {
-    const key = shiftMonthKey(currentMonthKey(), i - (TREND_MONTHS - 1));
-    const month = summarize(transactions.filter((tx) => tx.date.startsWith(key)));
-    return {
-      key,
-      label: shortMonth(key),
-      income: month.income,
-      expense: month.expenses,
-    };
-  });
-  const trendMax = Math.max(1, ...trend.flatMap((m) => [m.income, m.expense]));
-  const trendPick = trend[Math.min(trendIndex, trend.length - 1)];
-  const earlierTrend = trend.slice(0, -1);
-  const trendAvg =
-    earlierTrend.reduce((sum, m) => sum + m.expense, 0) /
-    Math.max(earlierTrend.length, 1);
+  const trendData = useMemo(() => {
+    const items = Array.from({ length: TREND_MONTHS }, (_, i) => {
+      const key = shiftMonthKey(currentMonthKey(), i - (TREND_MONTHS - 1));
+      const month = summarize(
+        transactions.filter((tx) => tx.date.startsWith(key)),
+      );
+      return {
+        key,
+        label: shortMonth(key),
+        income: month.income,
+        expense: month.expenses,
+      };
+    });
+    const max = Math.max(1, ...items.flatMap((m) => [m.income, m.expense]));
+    const earlier = items.slice(0, -1);
+    const avg =
+      earlier.reduce((sum, m) => sum + m.expense, 0) /
+      Math.max(earlier.length, 1);
+    return { items, max, avg };
+  }, [transactions]);
 
+  const trendPick =
+    trendData.items[Math.min(trendIndex, trendData.items.length - 1)];
   const incomeChange = percentChange(current.income, previous.income);
   const expenseChange = percentChange(current.expenses, previous.expenses);
 
@@ -210,8 +262,12 @@ export default function ReportScreen() {
             Reports
           </ThemedText>
 
-          {/* Period chips */}
-          <View style={styles.periodRow}>
+          {/* Horizontal Period Chips */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.periodRow}
+          >
             {REPORT_PERIODS.map((item) => {
               const selected = period === item.id;
               return (
@@ -220,11 +276,12 @@ export default function ReportScreen() {
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
                   onPress={() => setPeriod(item.id)}
-                  style={[
+                  style={({ pressed }) => [
                     styles.periodChip,
                     {
                       backgroundColor: selected ? colors.green : colors.bgInner,
                       borderColor: selected ? colors.green : colors.grid,
+                      opacity: pressed ? 0.78 : 1,
                     },
                   ]}
                 >
@@ -240,14 +297,14 @@ export default function ReportScreen() {
                 </Pressable>
               );
             })}
-          </View>
+          </ScrollView>
           <ThemedText style={[styles.meta, { color: colors.muted }]}>
             {range
               ? `${formatDisplayDate(range.start)} – ${formatDisplayDate(range.end)}`
               : "Every stored transaction"}
           </ThemedText>
 
-          {/* Summary: one number first */}
+          {/* Summary Hero Card */}
           <AppCard style={styles.hero}>
             <View style={styles.heroCopy}>
               <ThemedText style={[styles.caption, { color: colors.muted }]}>
@@ -366,7 +423,7 @@ export default function ReportScreen() {
             ) : null}
           </AppCard>
 
-          {/* Segmented control */}
+          {/* Segmented Control */}
           <View
             style={[
               styles.segment,
@@ -381,9 +438,10 @@ export default function ReportScreen() {
                   accessibilityRole="button"
                   accessibilityState={{ selected: active }}
                   onPress={() => setTab(key)}
-                  style={[
+                  style={({ pressed }) => [
                     styles.segmentItem,
                     active && { backgroundColor: colors.incomeTint },
+                    !active && pressed && { opacity: 0.7 },
                   ]}
                 >
                   <ThemedText
@@ -425,7 +483,10 @@ export default function ReportScreen() {
                       {expenseCats.length === 1 ? "category" : "categories"}
                     </ThemedText>
                   </View>
-                  <Donut slices={slices} />
+                  <Donut
+                    slices={slices}
+                    centerLabel={`${Math.round(slices[0].share * 100)}%`}
+                  />
                 </AppCard>
 
                 <AppCard style={styles.listCard}>
@@ -625,7 +686,7 @@ export default function ReportScreen() {
                 </View>
 
                 <View style={styles.trendChart}>
-                  {trend.map((m, i) => {
+                  {trendData.items.map((m, i) => {
                     const picked = i === trendIndex;
                     return (
                       <Pressable
@@ -634,9 +695,10 @@ export default function ReportScreen() {
                         accessibilityState={{ selected: picked }}
                         accessibilityLabel={`${m.label}, income ${money(m.income)}, expenses ${money(m.expense)}`}
                         onPress={() => setTrendIndex(i)}
-                        style={[
+                        style={({ pressed }) => [
                           styles.trendCol,
                           picked && { backgroundColor: colors.bgInner },
+                          !picked && pressed && { opacity: 0.72 },
                         ]}
                       >
                         <View style={styles.trendBars}>
@@ -646,7 +708,7 @@ export default function ReportScreen() {
                               {
                                 height: Math.max(
                                   m.income > 0 ? 3 : 0,
-                                  (m.income / trendMax) * TREND_BAR_HEIGHT,
+                                  (m.income / trendData.max) * TREND_BAR_HEIGHT,
                                 ),
                                 backgroundColor: colors.green,
                               },
@@ -658,7 +720,8 @@ export default function ReportScreen() {
                               {
                                 height: Math.max(
                                   m.expense > 0 ? 3 : 0,
-                                  (m.expense / trendMax) * TREND_BAR_HEIGHT,
+                                  (m.expense / trendData.max) *
+                                    TREND_BAR_HEIGHT,
                                 ),
                                 backgroundColor: colors.orange,
                               },
@@ -690,7 +753,7 @@ export default function ReportScreen() {
                   <ThemedText
                     style={[styles.splitValue, { color: colors.text }]}
                   >
-                    {money(Math.round(trendAvg))}
+                    {money(Math.round(trendData.avg))}
                   </ThemedText>
                 </View>
                 <View style={styles.splitCell}>
@@ -699,8 +762,8 @@ export default function ReportScreen() {
                   </ThemedText>
                   <Delta
                     value={percentChange(
-                      trend[trend.length - 1].expense,
-                      trendAvg,
+                      trendData.items[trendData.items.length - 1].expense,
+                      trendData.avg,
                     )}
                     goodWhenUp={false}
                   />
@@ -791,7 +854,7 @@ export default function ReportScreen() {
   );
 }
 
-function Delta({
+const Delta = memo(function Delta({
   value,
   goodWhenUp,
 }: {
@@ -826,16 +889,18 @@ function Delta({
       {up ? "▲" : "▼"} {Math.abs(rounded)}%
     </ThemedText>
   );
-}
+});
 
-function Donut({
+const Donut = memo(function Donut({
   slices,
   size = 108,
   stroke = 16,
+  centerLabel,
 }: {
   slices: Slice[];
   size?: number;
   stroke?: number;
+  centerLabel?: string;
 }) {
   const colors = useAppColors();
   const r = (size - stroke) / 2;
@@ -848,7 +913,7 @@ function Donut({
     <View
       accessible
       accessibilityLabel="Spending by category chart"
-      style={{ width: size, height: size }}
+      style={[styles.donutWrap, { width: size, height: size }]}
     >
       <Svg width={size} height={size}>
         <Circle
@@ -878,11 +943,18 @@ function Donut({
           );
         })}
       </Svg>
+      {centerLabel ? (
+        <View style={styles.donutCenter} pointerEvents="none">
+          <ThemedText style={[styles.donutCenterText, { color: colors.text }]}>
+            {centerLabel}
+          </ThemedText>
+        </View>
+      ) : null}
     </View>
   );
-}
+});
 
-function Empty({ text }: { text: string }) {
+const Empty = memo(function Empty({ text }: { text: string }) {
   const colors = useAppColors();
   return (
     <AppCard style={styles.emptyCard}>
@@ -891,7 +963,7 @@ function Empty({ text }: { text: string }) {
       </ThemedText>
     </AppCard>
   );
-}
+});
 
 const styles = StyleSheet.create({
   page: { flex: 1 },
@@ -907,7 +979,7 @@ const styles = StyleSheet.create({
   },
   title: { fontSize: 24, fontWeight: "700" },
 
-  periodRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  periodRow: { gap: 8, paddingVertical: 2 },
   periodChip: {
     borderWidth: 1,
     borderRadius: 999,
@@ -957,6 +1029,20 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     gap: 12,
+  },
+  donutWrap: {
+    position: "relative",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  donutCenter: {
+    ...StyleSheet.absoluteFill,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  donutCenterText: {
+    fontSize: 16,
+    fontWeight: "800",
   },
   donutCopy: { flex: 1, minWidth: 0, gap: 3 },
   donutName: { fontSize: 20, lineHeight: 26, fontWeight: "800" },

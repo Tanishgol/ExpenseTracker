@@ -1,8 +1,8 @@
 import {
-    AmountField,
-    Notice,
-    PillButton,
-    TextField,
+  AmountField,
+  Notice,
+  PillButton,
+  TextField,
 } from "@/components/budget/shared";
 import { ThemedText } from "@/components/common/themed-text";
 import { DatePickerField } from "@/components/forms/DatePickerField";
@@ -16,7 +16,7 @@ import { useBudget, type SavingGoal } from "@/store/budget";
 import { daysBetween, formatDisplayDate, todayISO } from "@/utils/dates";
 import { parseAmount, sanitizeAmount } from "@/utils/money";
 import { NAME_MAX, NOTE_MAX } from "@/utils/validation";
-import { useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
 type Status = "done" | "overdue" | "soon" | "active";
@@ -96,79 +96,112 @@ export function SavingGoalsSection() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [attentionOpen, setAttentionOpen] = useState(false);
 
-  const rows: Row[] = goals.map((goal) => ({
-    goal,
-    ...describeGoal(goal, today),
-  }));
-  const activeRows = rows.filter((r) => r.status !== "done");
-  const doneCount = rows.length - activeRows.length;
+  const {
+    rows,
+    activeRows,
+    doneCount,
+    totalTarget,
+    totalSaved,
+    totalRemaining,
+    totalProgress,
+    perMonthTotal,
+    upcoming,
+    attention,
+    visible,
+  } = useMemo(() => {
+    const allRows: Row[] = goals.map((goal) => ({
+      goal,
+      ...describeGoal(goal, today),
+    }));
+    const activeList = allRows.filter((r) => r.status !== "done");
+    const completed = allRows.length - activeList.length;
 
-  const totalTarget = goals.reduce((sum, g) => sum + g.targetAmount, 0);
-  const totalSaved = goals.reduce((sum, g) => sum + g.savedAmount, 0);
-  const totalRemaining = Math.max(totalTarget - totalSaved, 0);
-  const totalProgress =
-    totalTarget > 0 ? Math.min(100, (totalSaved / totalTarget) * 100) : 0;
-  const perMonthTotal = rows.reduce((sum, r) => sum + r.perMonth, 0);
+    const targetSum = goals.reduce((sum, g) => sum + g.targetAmount, 0);
+    const savedSum = goals.reduce((sum, g) => sum + g.savedAmount, 0);
+    const remainingSum = Math.max(targetSum - savedSum, 0);
+    const progressPct =
+      targetSum > 0 ? Math.min(100, (savedSum / targetSum) * 100) : 0;
+    const monthlySum = allRows.reduce((sum, r) => sum + r.perMonth, 0);
 
-  const upcoming = activeRows
-    .filter((r) => r.status !== "overdue")
-    .sort((a, b) => a.goal.targetDate.localeCompare(b.goal.targetDate))[0];
+    const nextDeadline = activeList
+      .filter((r) => r.status !== "overdue")
+      .sort((a, b) => a.goal.targetDate.localeCompare(b.goal.targetDate))[0];
 
-  const attention = rows
-    .filter((r) => r.status === "overdue" || r.status === "soon")
-    .sort((a, b) => a.daysLeft - b.daysLeft);
+    const attentionList = allRows
+      .filter((r) => r.status === "overdue" || r.status === "soon")
+      .sort((a, b) => a.daysLeft - b.daysLeft);
 
-  const visible = rows
-    .filter((r) =>
-      filter === "all"
-        ? true
-        : filter === "done"
-          ? r.status === "done"
-          : r.status !== "done",
-    )
-    .sort((a, b) => {
-      if (sort === "progress") return b.percent - a.percent;
-      if (sort === "name") return a.goal.name.localeCompare(b.goal.name);
-      return (
-        (a.status === "done" ? 1 : 0) - (b.status === "done" ? 1 : 0) ||
-        a.goal.targetDate.localeCompare(b.goal.targetDate)
-      );
+    const visibleList = allRows
+      .filter((r) =>
+        filter === "all"
+          ? true
+          : filter === "done"
+            ? r.status === "done"
+            : r.status !== "done",
+      )
+      .sort((a, b) => {
+        if (sort === "progress") return b.percent - a.percent;
+        if (sort === "name") return a.goal.name.localeCompare(b.goal.name);
+        return (
+          (a.status === "done" ? 1 : 0) - (b.status === "done" ? 1 : 0) ||
+          a.goal.targetDate.localeCompare(b.goal.targetDate)
+        );
+      });
+
+    return {
+      rows: allRows,
+      activeRows: activeList,
+      doneCount: completed,
+      totalTarget: targetSum,
+      totalSaved: savedSum,
+      totalRemaining: remainingSum,
+      totalProgress: progressPct,
+      perMonthTotal: monthlySum,
+      upcoming: nextDeadline,
+      attention: attentionList,
+      visible: visibleList,
+    };
+  }, [filter, goals, sort, today]);
+
+  const active = useMemo(
+    () => rows.find((r) => r.goal.id === activeId) ?? null,
+    [activeId, rows],
+  );
+
+  const cycleSort = useCallback(() => {
+    setSort((current) => {
+      const index = SORTS.findIndex((s) => s.key === current);
+      return SORTS[(index + 1) % SORTS.length].key;
     });
+  }, []);
 
-  const active = rows.find((r) => r.goal.id === activeId) ?? null;
-
-  const cycleSort = () => {
-    const index = SORTS.findIndex((s) => s.key === sort);
-    setSort(SORTS[(index + 1) % SORTS.length].key);
-  };
-
-  const openDetails = (id: string) => {
+  const openDetails = useCallback((id: string) => {
     setActiveId(id);
     setMode("details");
     setConfirmDelete(false);
     setNotice(null);
     setSheetOpen(true);
-  };
+  }, []);
 
-  const openContribute = (id: string) => {
+  const openContribute = useCallback((id: string) => {
     setActiveId(id);
     setContribAmount("");
     setContribError("");
     setMode("contribute");
     setNotice(null);
     setSheetOpen(true);
-  };
+  }, []);
 
-  const openCreate = () => {
+  const openCreate = useCallback(() => {
     setActiveId(null);
     setDraft(makeDraft());
     setErrors({});
     setMode("form");
     setNotice(null);
     setSheetOpen(true);
-  };
+  }, []);
 
-  const openEdit = (goal: SavingGoal) => {
+  const openEdit = useCallback((goal: SavingGoal) => {
     setActiveId(goal.id);
     setDraft({
       name: goal.name,
@@ -179,14 +212,14 @@ export function SavingGoalsSection() {
     });
     setErrors({});
     setMode("form");
-  };
+  }, []);
 
-  const cancelSheet = () => {
+  const cancelSheet = useCallback(() => {
     if (activeId) setMode("details");
     else setSheetOpen(false);
-  };
+  }, [activeId]);
 
-  const saveGoal = () => {
+  const saveGoal = useCallback(() => {
     const next: Record<string, string> = {};
     const name = draft.name.trim();
     if (!name) next.name = "Enter a goal name.";
@@ -215,9 +248,9 @@ export function SavingGoalsSection() {
       setNotice({ kind: "success", text: "Goal created." });
     }
     setSheetOpen(false);
-  };
+  }, [activeId, addGoal, draft, updateGoal]);
 
-  const saveContribution = () => {
+  const saveContribution = useCallback(() => {
     const amount = parseAmount(contribAmount);
     if (!active || amount == null) {
       setContribError("Enter a contribution greater than zero.");
@@ -233,15 +266,15 @@ export function SavingGoalsSection() {
         ? `Goal reached! ${active.goal.name} is fully funded.`
         : `${formatINR(amount)} added to ${active.goal.name}.`,
     });
-  };
+  }, [active, addContribution, contribAmount, formatINR]);
 
-  const removeGoal = () => {
+  const removeGoal = useCallback(() => {
     if (!active) return;
     const name = active.goal.name;
     deleteGoal(active.goal.id);
     setSheetOpen(false);
     setNotice({ kind: "success", text: `${name} deleted.` });
-  };
+  }, [active, deleteGoal]);
 
   const sheetTitle =
     mode === "form"
@@ -251,6 +284,16 @@ export function SavingGoalsSection() {
       : mode === "contribute"
         ? `Add to ${active?.goal.name ?? "Goal"}`
         : (active?.goal.name ?? "Goal Details");
+
+  const sortedHistory = useMemo(
+    () =>
+      active
+        ? active.goal.contributions
+            .slice()
+            .sort((a, b) => b.date.localeCompare(a.date))
+        : [],
+    [active],
+  );
 
   return (
     <View style={styles.wrap}>
@@ -368,7 +411,10 @@ export function SavingGoalsSection() {
                 accessibilityRole="button"
                 accessibilityState={{ expanded: attentionOpen }}
                 onPress={() => setAttentionOpen((open) => !open)}
-                style={styles.listHeader}
+                style={({ pressed }) => [
+                  styles.listHeader,
+                  pressed && styles.pressed,
+                ]}
               >
                 <ThemedText style={[styles.heading, { color: colors.text }]}>
                   Needs attention · {attention.length}
@@ -377,36 +423,39 @@ export function SavingGoalsSection() {
                   {attentionOpen ? "Hide" : "Show"}
                 </ThemedText>
               </Pressable>
-              {attentionOpen ? <View style={styles.attentionRow}>
-                {attention.map((r) => {
-                  const tone =
-                    r.status === "overdue" ? colors.red : colors.orange;
-                  const text =
-                    r.status === "overdue"
-                      ? "overdue"
-                      : r.daysLeft === 0
-                        ? "due today"
-                        : `${r.daysLeft}d left`;
-                  return (
-                    <Pressable
-                      key={r.goal.id}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${r.goal.name}, ${text}`}
-                      onPress={() => openDetails(r.goal.id)}
-                      style={[
-                        styles.attentionChip,
-                        { borderColor: tone, backgroundColor: colors.bgInner },
-                      ]}
-                    >
-                      <ThemedText
-                        style={[styles.attentionText, { color: tone }]}
+              {attentionOpen ? (
+                <View style={styles.attentionRow}>
+                  {attention.map((r) => {
+                    const tone =
+                      r.status === "overdue" ? colors.red : colors.orange;
+                    const text =
+                      r.status === "overdue"
+                        ? "overdue"
+                        : r.daysLeft === 0
+                          ? "due today"
+                          : `${r.daysLeft}d left`;
+                    return (
+                      <Pressable
+                        key={r.goal.id}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${r.goal.name}, ${text}`}
+                        onPress={() => openDetails(r.goal.id)}
+                        style={({ pressed }) => [
+                          styles.attentionChip,
+                          { borderColor: tone, backgroundColor: colors.bgInner },
+                          pressed && styles.pressed,
+                        ]}
                       >
-                        {r.goal.name} · {text}
-                      </ThemedText>
-                    </Pressable>
-                  );
-                })}
-              </View> : null}
+                        <ThemedText
+                          style={[styles.attentionText, { color: tone }]}
+                        >
+                          {r.goal.name} · {text}
+                        </ThemedText>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ) : null}
             </View>
           ) : null}
 
@@ -438,12 +487,13 @@ export function SavingGoalsSection() {
                   accessibilityState={{ selected }}
                   onPress={() => setFilter(key)}
                   hitSlop={4}
-                  style={[
+                  style={({ pressed }) => [
                     styles.filterChip,
                     {
                       backgroundColor: colors.bgInner,
                       borderColor: selected ? colors.green : colors.grid,
                     },
+                    pressed && styles.pressed,
                   ]}
                 >
                   <ThemedText
@@ -471,8 +521,8 @@ export function SavingGoalsSection() {
                   key={r.goal.id}
                   row={r}
                   last={index === visible.length - 1}
-                  onPress={() => openDetails(r.goal.id)}
-                  onAdd={() => openContribute(r.goal.id)}
+                  onPress={openDetails}
+                  onAdd={openContribute}
                 />
               ))
             )}
@@ -578,27 +628,31 @@ export function SavingGoalsSection() {
             <ThemedText style={[styles.heading, { color: colors.text }]}>
               Contribution history
             </ThemedText>
-            {active.goal.contributions.length === 0 ? (
+            {sortedHistory.length === 0 ? (
               <ThemedText style={{ color: colors.muted }}>
                 No contributions yet.
               </ThemedText>
             ) : (
-              active.goal.contributions
-                .slice()
-                .sort((a, b) => b.date.localeCompare(a.date))
-                .map((item) => (
-                  <View key={item.id} style={styles.historyRow}>
-                    <ThemedText
-                      style={{ color: colors.text, fontWeight: "700" }}
-                    >
-                      {formatINR(item.amount)}
-                    </ThemedText>
-                    <ThemedText style={{ color: colors.muted }}>
-                      {formatDisplayDate(item.date)}
-                      {item.note ? ` · ${item.note}` : ""}
-                    </ThemedText>
-                  </View>
-                ))
+              sortedHistory.map((item, idx) => (
+                <View
+                  key={item.id}
+                  style={[
+                    styles.historyRow,
+                    idx < sortedHistory.length - 1 && {
+                      borderBottomWidth: StyleSheet.hairlineWidth,
+                      borderBottomColor: colors.grid,
+                    },
+                  ]}
+                >
+                  <ThemedText style={{ color: colors.text, fontWeight: "700" }}>
+                    {formatINR(item.amount)}
+                  </ThemedText>
+                  <ThemedText style={{ color: colors.muted }}>
+                    {formatDisplayDate(item.date)}
+                    {item.note ? ` · ${item.note}` : ""}
+                  </ThemedText>
+                </View>
+              ))
             )}
           </>
         ) : null}
@@ -624,9 +678,10 @@ export function SavingGoalsSection() {
                   setContribAmount(String(Math.round(active.perMonth)));
                   setContribError("");
                 }}
-                style={[
+                style={({ pressed }) => [
                   styles.suggest,
                   { borderColor: colors.grid, backgroundColor: colors.bgInner },
+                  pressed && styles.pressed,
                 ]}
               >
                 <ThemedText style={{ color: colors.green, fontWeight: "700" }}>
@@ -748,7 +803,7 @@ function statusText(row: Row) {
   return `By ${formatDisplayDate(row.goal.targetDate)}`;
 }
 
-function GoalRow({
+const GoalRow = memo(function GoalRow({
   row,
   last,
   onPress,
@@ -756,8 +811,8 @@ function GoalRow({
 }: {
   row: Row;
   last: boolean;
-  onPress: () => void;
-  onAdd: () => void;
+  onPress: (id: string) => void;
+  onAdd: (id: string) => void;
 }) {
   const colors = useAppColors();
   const formatINR = useCurrency().format;
@@ -777,13 +832,14 @@ function GoalRow({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${goal.name}, ${Math.round(percent)} percent saved, ${right}, ${statusText(row)}`}
-      onPress={onPress}
-      style={[
+      onPress={() => onPress(goal.id)}
+      style={({ pressed }) => [
         styles.row,
         !last && {
           borderBottomWidth: StyleSheet.hairlineWidth,
           borderBottomColor: colors.grid,
         },
+        pressed && styles.pressed,
       ]}
     >
       <View style={styles.rowTop}>
@@ -823,9 +879,13 @@ function GoalRow({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Add contribution to ${goal.name}`}
-            onPress={onAdd}
-            hitSlop={6}
-            style={[styles.addButton, { borderColor: colors.green }]}
+            onPress={() => onAdd(goal.id)}
+            hitSlop={8}
+            style={({ pressed }) => [
+              styles.addButton,
+              { borderColor: colors.green },
+              pressed && styles.addPressed,
+            ]}
           >
             <ThemedText style={[styles.addText, { color: colors.green }]}>
               +
@@ -836,9 +896,15 @@ function GoalRow({
       <ProgressBar percentage={percent} color={tone} height={6} />
     </Pressable>
   );
-}
+});
 
-function Stat({ label, value }: { label: string; value: string }) {
+const Stat = memo(function Stat({
+  label,
+  value,
+}: {
+  label: string;
+  value: string;
+}) {
   const colors = useAppColors();
   return (
     <View style={styles.stat}>
@@ -852,10 +918,12 @@ function Stat({ label, value }: { label: string; value: string }) {
       </ThemedText>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   wrap: { gap: 12 },
+  pressed: { opacity: 0.72 },
+  addPressed: { opacity: 0.65, transform: [{ scale: 0.92 }] },
 
   emptyCard: { padding: 24, gap: 12, borderRadius: 16, alignItems: "center" },
 
@@ -928,7 +996,7 @@ const styles = StyleSheet.create({
   badgeText: { fontSize: 14, fontWeight: "800" },
   rowName: { flex: 1, minWidth: 0 },
   sub: { fontSize: 11, lineHeight: 14, fontWeight: "600" },
-  rowRight: { fontSize: 14, fontWeight: "700" },
+  rowRight: { fontSize: 14, fontWeight: "700", flexShrink: 0 },
   addButton: {
     width: 30,
     height: 30,
@@ -951,5 +1019,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     gap: 2,
   },
-  historyRow: { gap: 2, paddingVertical: 6 },
+  historyRow: { gap: 2, paddingVertical: 8 },
 });

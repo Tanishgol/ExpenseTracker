@@ -1,8 +1,8 @@
 import {
-    AmountField,
-    Notice,
-    PillButton,
-    TextField,
+  AmountField,
+  Notice,
+  PillButton,
+  TextField,
 } from "@/components/budget/shared";
 import { ThemedText } from "@/components/common/themed-text";
 import { DatePickerField } from "@/components/forms/DatePickerField";
@@ -20,7 +20,7 @@ import { daysBetween, formatDisplayDate, todayISO } from "@/utils/dates";
 import { parseAmount, sanitizeAmount } from "@/utils/money";
 import { nextOccurrence, type RecurringFrequency } from "@/utils/recurring";
 import { NAME_MAX, NOTE_MAX } from "@/utils/validation";
-import { useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
 const FREQUENCIES = ["Monthly", "Annually"] as const;
@@ -112,62 +112,95 @@ export function AutoCutSection() {
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  const estimates = autocutEstimates(autocuts);
+  const {
+    estimates,
+    rows,
+    activeRows,
+    pausedCount,
+    dueSoon,
+    windowRows,
+    windowTotal,
+    nextRow,
+    visible,
+  } = useMemo(() => {
+    const est = autocutEstimates(autocuts);
+    const allRows: Row[] = autocuts.map((item) => describe(item, today));
+    const activeList = allRows.filter((r) => r.isActive);
+    const paused = allRows.length - activeList.length;
 
-  const rows: Row[] = autocuts.map((item) => describe(item, today));
-  const activeRows = rows.filter((r) => r.isActive);
-  const pausedCount = rows.length - activeRows.length;
+    const soon = activeList
+      .filter((r) => r.days <= SOON_DAYS)
+      .sort((a, b) => a.days - b.days);
+    const inWindow = activeList.filter((r) => r.days <= WINDOW_DAYS);
+    const winTotal = inWindow.reduce((sum, r) => sum + r.item.amount, 0);
+    const upcoming = activeList
+      .slice()
+      .sort((a, b) => a.next.localeCompare(b.next))[0];
 
-  const dueSoon = activeRows
-    .filter((r) => r.days <= SOON_DAYS)
-    .sort((a, b) => a.days - b.days);
-  const windowRows = activeRows.filter((r) => r.days <= WINDOW_DAYS);
-  const windowTotal = windowRows.reduce((sum, r) => sum + r.item.amount, 0);
-  const nextRow = activeRows
-    .slice()
-    .sort((a, b) => a.next.localeCompare(b.next))[0];
+    const visibleList = allRows
+      .filter((r) =>
+        filter === "all" ? true : filter === "active" ? r.isActive : !r.isActive,
+      )
+      .sort((a, b) => {
+        if (sort === "amount") return b.item.amount - a.item.amount;
+        if (sort === "name") return a.item.title.localeCompare(b.item.title);
+        return (
+          (a.isActive ? 0 : 1) - (b.isActive ? 0 : 1) ||
+          a.next.localeCompare(b.next)
+        );
+      });
 
-  const visible = rows
-    .filter((r) =>
-      filter === "all" ? true : filter === "active" ? r.isActive : !r.isActive,
-    )
-    .sort((a, b) => {
-      if (sort === "amount") return b.item.amount - a.item.amount;
-      if (sort === "name") return a.item.title.localeCompare(b.item.title);
-      return (
-        (a.isActive ? 0 : 1) - (b.isActive ? 0 : 1) ||
-        a.next.localeCompare(b.next)
-      );
+    return {
+      estimates: est,
+      rows: allRows,
+      activeRows: activeList,
+      pausedCount: paused,
+      dueSoon: soon,
+      windowRows: inWindow,
+      windowTotal: winTotal,
+      nextRow: upcoming,
+      visible: visibleList,
+    };
+  }, [autocuts, filter, sort, today]);
+
+  const active = useMemo(
+    () => rows.find((r) => r.item.id === activeId) ?? null,
+    [activeId, rows],
+  );
+
+  const history = useMemo(
+    () =>
+      active
+        ? transactions.filter((tx) => tx.recurringId === active.item.id)
+        : [],
+    [active, transactions],
+  );
+
+  const cycleSort = useCallback(() => {
+    setSort((current) => {
+      const index = SORTS.findIndex((s) => s.key === current);
+      return SORTS[(index + 1) % SORTS.length].key;
     });
+  }, []);
 
-  const active = rows.find((r) => r.item.id === activeId) ?? null;
-  const history = active
-    ? transactions.filter((tx) => tx.recurringId === active.item.id)
-    : [];
-
-  const cycleSort = () => {
-    const index = SORTS.findIndex((s) => s.key === sort);
-    setSort(SORTS[(index + 1) % SORTS.length].key);
-  };
-
-  const openDetails = (id: string) => {
+  const openDetails = useCallback((id: string) => {
     setActiveId(id);
     setMode("details");
     setConfirmDelete(false);
     setNotice(null);
     setSheetOpen(true);
-  };
+  }, []);
 
-  const openCreate = () => {
+  const openCreate = useCallback(() => {
     setActiveId(null);
     setDraft(makeDraft());
     setErrors({});
     setMode("form");
     setNotice(null);
     setSheetOpen(true);
-  };
+  }, []);
 
-  const openEdit = (item: AutoCut) => {
+  const openEdit = useCallback((item: AutoCut) => {
     setActiveId(item.id);
     setDraft({
       title: item.title,
@@ -179,14 +212,14 @@ export function AutoCutSection() {
     });
     setErrors({});
     setMode("form");
-  };
+  }, []);
 
-  const cancelSheet = () => {
+  const cancelSheet = useCallback(() => {
     if (activeId) setMode("details");
     else setSheetOpen(false);
-  };
+  }, [activeId]);
 
-  const saveCut = async () => {
+  const saveCut = useCallback(async () => {
     if (saving) return;
     const next: Record<string, string> = {};
     const title = draft.title.trim();
@@ -225,9 +258,16 @@ export function AutoCutSection() {
     } finally {
       setSaving(false);
     }
-  };
+  }, [
+    activeId,
+    addAutocut,
+    draft,
+    processDueAutocuts,
+    saving,
+    updateAutocut,
+  ]);
 
-  const togglePause = () => {
+  const togglePause = useCallback(() => {
     if (!active) return;
     const wasActive = active.isActive;
     toggleAutocut(active.item.id);
@@ -238,15 +278,15 @@ export function AutoCutSection() {
         ? `${active.item.title} paused.`
         : `${active.item.title} resumed.`,
     });
-  };
+  }, [active, toggleAutocut]);
 
-  const removeCut = () => {
+  const removeCut = useCallback(() => {
     if (!active) return;
     const title = active.item.title;
     deleteAutocut(active.item.id);
     setSheetOpen(false);
     setNotice({ kind: "success", text: `${title} deleted.` });
-  };
+  }, [active, deleteAutocut]);
 
   const sheetTitle =
     mode === "form"
@@ -351,12 +391,13 @@ export function AutoCutSection() {
                     accessibilityRole="button"
                     accessibilityLabel={`${r.item.title}, ${dueText(r)}, ${formatINR(r.item.amount)}`}
                     onPress={() => openDetails(r.item.id)}
-                    style={[
+                    style={({ pressed }) => [
                       styles.attentionChip,
                       {
                         borderColor: colors.orange,
                         backgroundColor: colors.bgInner,
                       },
+                      pressed && styles.pressed,
                     ]}
                   >
                     <CategoryIcon
@@ -365,10 +406,7 @@ export function AutoCutSection() {
                       boxSize={22}
                     />
                     <ThemedText
-                      style={[
-                        styles.attentionText,
-                        { color: colors.orange },
-                      ]}
+                      style={[styles.attentionText, { color: colors.orange }]}
                     >
                       {r.item.title} · {dueText(r).toLowerCase()}
                     </ThemedText>
@@ -406,12 +444,13 @@ export function AutoCutSection() {
                   accessibilityState={{ selected }}
                   onPress={() => setFilter(key)}
                   hitSlop={4}
-                  style={[
+                  style={({ pressed }) => [
                     styles.filterChip,
                     {
                       backgroundColor: colors.bgInner,
                       borderColor: selected ? colors.green : colors.grid,
                     },
+                    pressed && styles.pressed,
                   ]}
                 >
                   <ThemedText
@@ -439,7 +478,7 @@ export function AutoCutSection() {
                   key={r.item.id}
                   row={r}
                   last={index === visible.length - 1}
-                  onPress={() => openDetails(r.item.id)}
+                  onPress={openDetails}
                 />
               ))
             )}
@@ -534,8 +573,17 @@ export function AutoCutSection() {
                 No in-app expenses have been recorded for this AutoCut yet.
               </ThemedText>
             ) : (
-              history.map((tx) => (
-                <View key={tx.id} style={styles.historyRow}>
+              history.map((tx, idx) => (
+                <View
+                  key={tx.id}
+                  style={[
+                    styles.historyRow,
+                    idx < history.length - 1 && {
+                      borderBottomWidth: StyleSheet.hairlineWidth,
+                      borderBottomColor: colors.grid,
+                    },
+                  ]}
+                >
                   <ThemedText style={{ color: colors.text, fontWeight: "700" }}>
                     {formatINR(tx.amount)}
                   </ThemedText>
@@ -642,14 +690,14 @@ export function AutoCutSection() {
   );
 }
 
-function CutRow({
+const CutRow = memo(function CutRow({
   row,
   last,
   onPress,
 }: {
   row: Row;
   last: boolean;
-  onPress: () => void;
+  onPress: (id: string) => void;
 }) {
   const colors = useAppColors();
   const formatINR = useCurrency().format;
@@ -665,14 +713,15 @@ function CutRow({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${item.title}, ${formatINR(item.amount)} ${item.frequency}, ${dueText(row)}`}
-      onPress={onPress}
-      style={[
+      onPress={() => onPress(item.id)}
+      style={({ pressed }) => [
         styles.row,
         !last && {
           borderBottomWidth: StyleSheet.hairlineWidth,
           borderBottomColor: colors.grid,
         },
         !isActive && { opacity: 0.75 },
+        pressed && styles.pressed,
       ]}
     >
       <CategoryIcon category={item.category} size={14} boxSize={32} />
@@ -700,9 +749,9 @@ function CutRow({
       </View>
     </Pressable>
   );
-}
+});
 
-function Stat({
+const Stat = memo(function Stat({
   label,
   value,
   tone,
@@ -733,10 +782,11 @@ function Stat({
       </ThemedText>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   wrap: { gap: 12 },
+  pressed: { opacity: 0.72 },
 
   emptyCard: { padding: 24, gap: 12, borderRadius: 16, alignItems: "center" },
 
@@ -801,7 +851,7 @@ const styles = StyleSheet.create({
   },
   rowName: { flex: 1, minWidth: 0 },
   sub: { fontSize: 11, lineHeight: 14 },
-  rowRight: { alignItems: "flex-end" },
+  rowRight: { alignItems: "flex-end", flexShrink: 0 },
   amount: { fontSize: 14, fontWeight: "700" },
   due: { fontSize: 11, lineHeight: 14, fontWeight: "600" },
   footnote: { fontSize: 12, lineHeight: 18 },
@@ -810,5 +860,5 @@ const styles = StyleSheet.create({
   stat: { width: "47%", gap: 2 },
   sheetActions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   confirmBox: { gap: 8 },
-  historyRow: { gap: 2, paddingVertical: 6 },
+  historyRow: { gap: 2, paddingVertical: 8 },
 });

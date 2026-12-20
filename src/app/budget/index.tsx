@@ -1,18 +1,20 @@
-import { useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  View,
-} from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 import { AutoCutSection } from "@/components/budget/AutoCutSection";
 import { MonthlyBudgetSection } from "@/components/budget/MonthlyBudgetSection";
 import { SavingGoalsSection } from "@/components/budget/SavingGoalsSection";
 import { ThemedText } from "@/components/common/themed-text";
 import { AppSpacing, BottomTabInset } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
+import { useEffect, useRef, useState } from "react";
+import {
+  Animated,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 const TABS = [
   { id: "monthly", label: "Monthly Budget" },
@@ -25,13 +27,33 @@ type TabId = (typeof TABS)[number]["id"];
 export default function BudgetScreen() {
   const colors = useAppColors();
   const [tab, setTab] = useState<TabId>("monthly");
+  const [trackWidth, setTrackWidth] = useState(0);
+
+  const activeIndex = TABS.findIndex((item) => item.id === tab);
+  const progress = useRef(new Animated.Value(activeIndex)).current;
+
+  useEffect(() => {
+    Animated.spring(progress, {
+      toValue: activeIndex,
+      useNativeDriver: true,
+      damping: 20,
+      stiffness: 200,
+      mass: 0.8,
+    }).start();
+  }, [activeIndex, progress]);
+
+  const tabWidth = trackWidth > 0 ? (trackWidth - 8) / TABS.length : 0;
+  const translateX = progress.interpolate({
+    inputRange: [0, 1, 2],
+    outputRange: [0, tabWidth, tabWidth * 2],
+  });
 
   return (
     <View style={[styles.page, { backgroundColor: colors.bgApp }]}>
       <SafeAreaView edges={["left", "right"]} style={styles.safeArea}>
         <KeyboardAvoidingView
           style={styles.flex}
-          behavior="padding"
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
         >
           <ScrollView
             contentContainerStyle={styles.content}
@@ -47,12 +69,28 @@ export default function BudgetScreen() {
               </ThemedText>
             </View>
 
+            {/* Animated Segmented Tabs */}
             <View
+              onLayout={(e) => setTrackWidth(e.nativeEvent.layout.width)}
               style={[
                 styles.tabs,
                 { backgroundColor: colors.bgInner, borderColor: colors.grid },
               ]}
             >
+              {tabWidth > 0 ? (
+                <Animated.View
+                  pointerEvents="none"
+                  style={[
+                    styles.activePill,
+                    {
+                      width: tabWidth,
+                      backgroundColor: colors.bgCard,
+                      transform: [{ translateX }],
+                    },
+                  ]}
+                />
+              ) : null}
+
               {TABS.map((item) => {
                 const selected = tab === item.id;
                 return (
@@ -61,18 +99,17 @@ export default function BudgetScreen() {
                     accessibilityRole="tab"
                     accessibilityState={{ selected }}
                     onPress={() => setTab(item.id)}
-                    style={[
+                    style={({ pressed }) => [
                       styles.tab,
-                      selected && { backgroundColor: colors.bgCard },
+                      !selected && pressed && { opacity: 0.7 },
                     ]}
                   >
                     <ThemedText
-                      style={{
-                        color: selected ? colors.text : colors.muted,
-                        fontWeight: "700",
-                        fontSize: 12,
-                        textAlign: "center",
-                      }}
+                      numberOfLines={1}
+                      style={[
+                        styles.tabText,
+                        { color: selected ? colors.text : colors.muted },
+                      ]}
                     >
                       {item.label}
                     </ThemedText>
@@ -100,6 +137,9 @@ const styles = StyleSheet.create({
     paddingTop: AppSpacing.s3,
     paddingBottom: BottomTabInset + AppSpacing.s3,
     gap: 14,
+    maxWidth: 720,
+    width: "100%",
+    alignSelf: "center",
   },
   heading: { gap: 4 },
   title: { fontSize: 24, fontWeight: "700" },
@@ -109,7 +149,14 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: 14,
     padding: 4,
-    gap: 4,
+    position: "relative",
+  },
+  activePill: {
+    position: "absolute",
+    top: 4,
+    bottom: 4,
+    left: 4,
+    borderRadius: 10,
   },
   tab: {
     flex: 1,
@@ -118,5 +165,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 6,
+    zIndex: 1,
+  },
+  tabText: {
+    fontWeight: "700",
+    fontSize: 12,
+    textAlign: "center",
   },
 });

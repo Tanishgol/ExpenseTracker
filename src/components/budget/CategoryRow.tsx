@@ -4,11 +4,12 @@ import { ProgressBar } from "@/components/ui/ProgressBar";
 import { getBudgetColor } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
 import { useCurrency } from "@/hooks/use-currency";
+import { memo } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
 const NEAR_LIMIT = 80;
 
-export function CategoryRow({
+export const CategoryRow = memo(function CategoryRow({
   name,
   spent,
   limit,
@@ -25,6 +26,7 @@ export function CategoryRow({
 }) {
   const colors = useAppColors();
   const formatINR = useCurrency().format;
+
   const noLimit = limit <= 0;
   const percent = noLimit ? 0 : (spent / limit) * 100;
   const tone = getBudgetColor(percent);
@@ -36,63 +38,99 @@ export function CategoryRow({
     ? `${money(spent)} spent`
     : `${money(limit - spent)} left`;
   let rightColor: string = colors.text;
+
   if (over) {
     right = `${money(spent - limit)} over`;
     rightColor = colors.red;
   } else if (near) {
     rightColor = tone;
   }
+
   const flag = over ? "Over limit" : near ? "Near limit" : null;
+  const flagColor = over ? colors.red : tone;
 
   return (
     <Pressable
-      accessibilityRole="button"
+      disabled={!onPress}
+      accessibilityRole={onPress ? "button" : "text"}
       accessibilityLabel={
         noLimit
           ? `${name}, ${right}, no limit set`
           : `${name}, ${Math.round(percent)} percent used, ${right}`
       }
       onPress={onPress}
-      style={[
+      style={({ pressed }) => [
         styles.row,
         !last && {
           borderBottomWidth: StyleSheet.hairlineWidth,
           borderBottomColor: colors.grid,
         },
+        onPress && pressed && styles.pressed,
       ]}
     >
       <View style={styles.top}>
         <CategoryIcon category={name} size={14} boxSize={32} />
-        <View style={styles.name}>
+        <View style={styles.nameWrap}>
           <ThemedText
-            style={{ color: colors.text, fontWeight: "700" }}
+            style={[styles.nameText, { color: colors.text }]}
             numberOfLines={1}
           >
             {name}
           </ThemedText>
           {flag ? (
-            <ThemedText
-              style={[styles.flag, { color: over ? colors.red : tone }]}
+            <View
+              style={[
+                styles.flagBadge,
+                { backgroundColor: `${flagColor}1A` },
+              ]}
             >
-              {flag}
-            </ThemedText>
+              <ThemedText style={[styles.flag, { color: flagColor }]}>
+                {flag}
+              </ThemedText>
+            </View>
           ) : null}
         </View>
         <ThemedText style={[styles.right, { color: rightColor }]}>
           {right}
         </ThemedText>
       </View>
+
       {!noLimit ? (
         <ProgressBar percentage={percent} color={tone} height={6} />
       ) : null}
     </Pressable>
   );
-}
+});
 
 const styles = StyleSheet.create({
   row: { paddingVertical: 12, gap: 8 },
+  pressed: { opacity: 0.72 },
   top: { flexDirection: "row", alignItems: "center", gap: 10 },
-  name: { flex: 1, minWidth: 0 },
-  flag: { fontSize: 11, lineHeight: 14, fontWeight: "700" },
-  right: { fontSize: 14, fontWeight: "700" },
+  nameWrap: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 6,
+  },
+  nameText: {
+    fontWeight: "700",
+    fontSize: 14,
+  },
+  flagBadge: {
+    borderRadius: 999,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  flag: {
+    fontSize: 10,
+    lineHeight: 13,
+    fontWeight: "700",
+  },
+  right: {
+    fontSize: 14,
+    fontWeight: "700",
+    flexShrink: 0,
+  },
 });

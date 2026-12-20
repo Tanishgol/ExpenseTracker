@@ -27,6 +27,47 @@ export type { TransactionType };
 export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
 export type IncomeCategory = (typeof INCOME_CATEGORIES)[number];
 
+export const CATEGORY_COLORS: Record<string, string> = {
+  // --- Expense Categories (exact match to screenshot) ---
+  Food: "#FF7A00",           // Orange
+  Housing: "#60A5FA",        // Blue
+  Transportation: "#8B5CF6", // Purple
+  Utilities: "#F59E0B",      // Amber
+  Healthcare: "#EF4444",     // Red
+  Entertainment: "#8B5CF6",  // Purple
+  Shopping: "#16A34A",       // Green
+  "Personal Care": "#8B5CF6",// Purple
+  Education: "#60A5FA",      // Blue
+  Other: "#94A3B8",          // Gray
+
+  // --- Income Categories ---
+  Salary: "#16A34A",
+  Freelance: "#16A34A",
+  Business: "#16A34A",
+  Investments: "#16A34A",
+  "Rental Income": "#16A34A",
+  Gifts: "#16A34A",
+  "Other Income": "#16A34A",
+
+  // --- System ---
+  Transfer: "#3B82F6",
+};
+
+export function getCategoryColor(
+  category: string,
+  fallback = "#64748B",
+): string {
+  return CATEGORY_COLORS[category] ?? fallback;
+}
+
+export function getCategoryTint(
+  category: string,
+  alphaHex = "1F",
+  fallback = "#64748B",
+): string {
+  return `${getCategoryColor(category, fallback)}${alphaHex}`;
+}
+
 export function categoriesForType(type: TransactionType): readonly string[] {
   return type === "income" ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
 }

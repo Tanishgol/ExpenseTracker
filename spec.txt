@@ -1,0 +1,31 @@
+I have total 7 pages
+
+
+dashboard(at the top it contains welcome message, then it has 2x2 card grid which has total balance, income, expenses and savings rate and this all cards also shows comparisoin to the previus months total balance, income, expenses and savings rate. small rectangle section show wallets, active wallets and total amount of wallets. graph of monthly income vs expenditure trends. budget summary which shows top 3 budget with the most spending. recent transactions will also show the 3 latest transaction from the tranction pages.)
+
+transaction(transaction page has all the transaction of income and expenses, it has filters like all , income, expenses. the page will show transaction datewise like on the top will be the latest transaction and bottom will the old one.)
+add transactions(this page has 2 categories, income and expenses, then it has a input field of entering amount in float value. then will allow me to chooes a category from food, housing, transportation, utilities, healthcare, entertainment, shopping, personal care, education, other, then it has a field of entering the tile of the transaction, date picker, wallet type, payment type, and at the last note and it is optional.)
+
+budget
+-montly budget
+-saving goals
+-autocut
+report
+
+user page
+-profile
+-categories
+-wallet
+-settings
+
+
+
+
+
+
+#OF1F17
+#1E3A2E
+#3E5A3F
+#6B7F67
+#C7CBB8
+#3D4337

@@ -1,8 +1,8 @@
-import { View, StyleSheet } from "react-native";
-import Svg, { Path, Circle, Rect } from "react-native-svg";
-import { isIncomeCategory } from "@/constants/categories";
-import { colorWithAlpha, getCategoryColor } from "@/constants/theme";
+import { getCategoryColor, isIncomeCategory } from "@/constants/categories";
+import { colorWithAlpha } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
+import { StyleSheet, View } from "react-native";
+import Svg, { Circle, Path, Rect } from "react-native-svg";
 
 type IconProps = { color: string; size: number };
 
@@ -130,7 +130,11 @@ function EntertainmentIcon({ color, size }: IconProps) {
   );
 }
 
-function TransferIcon({ color, size, incoming }: IconProps & { incoming?: boolean }) {
+function TransferIcon({
+  color,
+  size,
+  incoming,
+}: IconProps & { incoming?: boolean }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
       <Path
@@ -258,8 +262,9 @@ export function CategoryIcon({
   incoming?: boolean;
 }) {
   const colors = useAppColors();
-  const color = getCategoryColor(category, colors);
-  const Icon = ICONS[category] ?? (isIncomeCategory(category) ? IncomeIcon : OtherIcon);
+  const color = getCategoryColor(category, colors.muted);
+  const Icon =
+    ICONS[category] ?? (isIncomeCategory(category) ? IncomeIcon : OtherIcon);
   const circle = shape === "circle";
   const ink = circle ? "#ffffff" : color;
 

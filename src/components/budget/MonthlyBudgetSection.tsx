@@ -5,18 +5,20 @@ import {
   StatusChip,
 } from "@/components/budget/shared";
 import { ThemedText } from "@/components/common/themed-text";
-import { AppCard } from "@/components/ui/AppCard";
-import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { FormField } from "@/components/forms/FormField";
 import { FormSheet } from "@/components/forms/FormSheet";
+import { KeyboardScrollView } from "@/components/forms/keyboard-scroll";
+import { AppCard } from "@/components/ui/AppCard";
+import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import {
   TransactionRow,
   type TransactionItem,
 } from "@/components/ui/TransactionRow";
 import { getBudgetColor } from "@/constants/theme";
-import { useCurrency } from "@/hooks/use-currency";
 import { useAppColors } from "@/hooks/theme-preference";
+import { useCurrency } from "@/hooks/use-currency";
+import { useBudget, useMonthlyBudget } from "@/store/budget";
 import {
   currentMonthKey,
   formatDisplayDate,
@@ -25,10 +27,8 @@ import {
   shiftMonthKey,
 } from "@/utils/dates";
 import { parseAmount, sanitizeAmount, usagePercent } from "@/utils/money";
-import { useBudget, useMonthlyBudget } from "@/store/budget";
 import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import { KeyboardScrollView } from "@/components/forms/keyboard-scroll";
 
 type Category = ReturnType<typeof useMonthlyBudget>["categories"][number];
 type Status = "over" | "near" | "ok" | "none";

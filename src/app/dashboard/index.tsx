@@ -15,33 +15,35 @@ import { useWallets } from "@/store/wallets";
 import { currentMonthKey, shiftMonthKey } from "@/utils/dates";
 import { summarizeWallets } from "@/utils/wallets";
 import { router, type Href } from "expo-router";
-import { useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import {
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    TouchableOpacity,
-    useWindowDimensions,
-    View,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type LayoutChangeEvent,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Svg, { Circle, Path } from "react-native-svg";
+
+const WIDE_BREAKPOINT = 960;
+
+// --- Icons (memoized to prevent unnecessary SVG re-renders) ---
 
 function useOnAccent() {
   return useAppColors().onAccent;
 }
 
-function RupeeIcon() {
+const CurrencyIcon = memo(function CurrencyIcon() {
   const color = useOnAccent();
   const { symbol } = useCurrency();
   return (
-    <ThemedText style={{ color, fontWeight: "800", fontSize: 16 }}>
-      {symbol}
-    </ThemedText>
+    <ThemedText style={[styles.currencyIcon, { color }]}>{symbol}</ThemedText>
   );
-}
+});
 
-function ArrowUpIcon() {
+const ArrowUpIcon = memo(function ArrowUpIcon() {
   const color = useOnAccent();
   return (
     <Svg width={16} height={16} viewBox="0 0 24 24" fill="none">
@@ -54,9 +56,9 @@ function ArrowUpIcon() {
       />
     </Svg>
   );
-}
+});
 
-function ArrowDownIcon() {
+const ArrowDownIcon = memo(function ArrowDownIcon() {
   const color = useOnAccent();
   return (
     <Svg width={16} height={16} viewBox="0 0 24 24" fill="none">
@@ -69,7 +71,43 @@ function ArrowDownIcon() {
       />
     </Svg>
   );
-}
+});
+
+const TrendIcon = memo(function TrendIcon() {
+  const color = useOnAccent();
+  return (
+    <Svg width={16} height={16} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M4 16l5-5 4 3 7-8"
+        stroke={color}
+        strokeWidth={2.2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Circle cx="20" cy="6" r="1.5" fill={color} />
+    </Svg>
+  );
+});
+
+const ChevronRightIcon = memo(function ChevronRightIcon({
+  color,
+}: {
+  color: string;
+}) {
+  return (
+    <Svg width={18} height={18} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M9 18l6-6-6-6"
+        stroke={color}
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+});
+
+// --- Helpers ---
 
 function monthTrend(
   current: number,
@@ -91,60 +129,87 @@ function monthTrend(
   };
 }
 
-function TrendIcon() {
-  const color = useOnAccent();
-  return (
-    <Svg width={16} height={16} viewBox="0 0 24 24" fill="none">
-      <Path
-        d="M4 16l5-5 4 3 7-8"
-        stroke={color}
-        strokeWidth={2.2}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <Circle cx="20" cy="6" r="1.5" fill={color} />
-    </Svg>
-  );
-}
+// --- Screen ---
 
 export default function HomeScreen() {
   const { width } = useWindowDimensions();
   const [layoutWidth, setLayoutWidth] = useState(width);
   const pageWidth = layoutWidth || width;
-  const isWide = pageWidth >= 960;
+  const isWide = pageWidth >= WIDE_BREAKPOINT;
+
   const colors = useAppColors();
-  const formatINR = useCurrency().format;
+  const formatCurrency = useCurrency().format;
+  const displayAmount = useDisplayAmount();
+
   const { recent, transactions } = useTransactions();
   const { wallets, transfers } = useWallets();
-  const monthKey = currentMonthKey();
-  const budgetMonth = useMonthlyBudget(monthKey);
-  const lastMonth = useMonthlyBudget(shiftMonthKey(monthKey, -1));
-  const budgetRows = budgetMonth.categories
-    .filter((c) => c.limit > 0 || c.spent > 0)
-    .map((c) => ({
-      ...c,
-      percent: c.limit > 0 ? (c.spent / c.limit) * 100 : 0,
-    }))
-    .sort((a, b) => b.percent - a.percent || b.spent - a.spent)
-    .slice(0, 3);
   const { name, displayName, hideBalances } = useProfile();
-  const displayAmount = useDisplayAmount();
-  const greetingName = displayName.trim() || name.trim().split(/\s+/)[0] || name;
-  const money = (value: number) => displayAmount(value, formatINR);
-  const walletSummary = summarizeWallets(wallets, transactions, transfers);
-  const monthBalance = budgetMonth.income - budgetMonth.spent;
-  const lastBalance = lastMonth.income - lastMonth.spent;
-  const savingsRate = budgetMonth.savingsRate;
-  const lastSavingsRate = lastMonth.savingsRate;
-  const balanceTrend = monthTrend(monthBalance, lastBalance);
-  const incomeTrend = monthTrend(budgetMonth.income, lastMonth.income);
-  const expenseTrend = monthTrend(budgetMonth.spent, lastMonth.spent, true);
-  const savingsTrend = monthTrend(savingsRate, lastSavingsRate);
+
+  const monthKey = currentMonthKey();
+  const previousMonthKey = useMemo(
+    () => shiftMonthKey(monthKey, -1),
+    [monthKey],
+  );
+  const budgetMonth = useMonthlyBudget(monthKey);
+  const lastMonth = useMonthlyBudget(previousMonthKey);
+
+  const handleLayout = useCallback((event: LayoutChangeEvent) => {
+    const nextWidth = event.nativeEvent.layout.width;
+    setLayoutWidth((prev) => (Math.abs(prev - nextWidth) > 1 ? nextWidth : prev));
+  }, []);
+
+  const money = useCallback(
+    (value: number) => displayAmount(value, formatCurrency),
+    [displayAmount, formatCurrency],
+  );
+
+  const greetingName = useMemo(
+    () => displayName.trim() || name.trim().split(/\s+/)[0] || name,
+    [displayName, name],
+  );
+
+  const budgetRows = useMemo(
+    () =>
+      budgetMonth.categories
+        .filter((c) => c.limit > 0 || c.spent > 0)
+        .map((c) => ({
+          ...c,
+          percent: c.limit > 0 ? (c.spent / c.limit) * 100 : 0,
+        }))
+        .sort((a, b) => b.percent - a.percent || b.spent - a.spent)
+        .slice(0, 3),
+    [budgetMonth.categories],
+  );
+
+  const walletSummary = useMemo(
+    () => summarizeWallets(wallets, transactions, transfers),
+    [wallets, transactions, transfers],
+  );
+
+  const metrics = useMemo(() => {
+    const monthBalance = budgetMonth.income - budgetMonth.spent;
+    const lastBalance = lastMonth.income - lastMonth.spent;
+    const savingsRate = budgetMonth.savingsRate;
+    const lastSavingsRate = lastMonth.savingsRate;
+
+    return {
+      monthBalance,
+      savingsRate,
+      balanceTrend: monthTrend(monthBalance, lastBalance),
+      incomeTrend: monthTrend(budgetMonth.income, lastMonth.income),
+      expenseTrend: monthTrend(budgetMonth.spent, lastMonth.spent, true),
+      savingsTrend: monthTrend(savingsRate, lastSavingsRate),
+    };
+  }, [budgetMonth, lastMonth]);
+
+  const navigateTo = useCallback((path: Href) => {
+    router.push(path);
+  }, []);
 
   return (
     <View
       style={[styles.page, { backgroundColor: colors.bgApp }]}
-      onLayout={(event) => setLayoutWidth(event.nativeEvent.layout.width)}
+      onLayout={handleLayout}
     >
       <SafeAreaView edges={["left", "right"]} style={styles.safeArea}>
         <ScrollView
@@ -155,12 +220,13 @@ export default function HomeScreen() {
           ]}
           showsVerticalScrollIndicator={false}
         >
+          {/* Header */}
           <View style={styles.welcomeBlock}>
             <ThemedText style={[styles.welcomeTitle, { color: colors.text }]}>
-              Dashboard, Welcome back
-            </ThemedText>
-            <ThemedText style={[styles.welcomeName, { color: colors.green }]}>
-              {greetingName}
+              Welcome back,{" "}
+              <ThemedText style={{ color: colors.green }}>
+                {greetingName}
+              </ThemedText>
             </ThemedText>
             <ThemedText
               style={[styles.welcomeSubtitle, { color: colors.muted }]}
@@ -169,22 +235,23 @@ export default function HomeScreen() {
             </ThemedText>
           </View>
 
+          {/* KPI Stats Grid */}
           <View style={styles.statsGrid}>
             <View style={styles.statsRow}>
               <StatCard
                 label="Total Balance"
-                value={money(monthBalance)}
-                trend={balanceTrend.text}
-                positive={balanceTrend.positive}
-                icon={<RupeeIcon />}
+                value={money(metrics.monthBalance)}
+                trend={metrics.balanceTrend.text}
+                positive={metrics.balanceTrend.positive}
+                icon={<CurrencyIcon />}
                 iconColor={colors.purple}
                 style={styles.statInRow}
               />
               <StatCard
                 label="Income"
                 value={money(budgetMonth.income)}
-                trend={incomeTrend.text}
-                positive={incomeTrend.positive}
+                trend={metrics.incomeTrend.text}
+                positive={metrics.incomeTrend.positive}
                 icon={<ArrowUpIcon />}
                 iconColor={colors.green}
                 style={styles.statInRow}
@@ -194,17 +261,17 @@ export default function HomeScreen() {
               <StatCard
                 label="Expenses"
                 value={money(budgetMonth.spent)}
-                trend={expenseTrend.text}
-                positive={expenseTrend.positive}
+                trend={metrics.expenseTrend.text}
+                positive={metrics.expenseTrend.positive}
                 icon={<ArrowDownIcon />}
                 iconColor={colors.red}
                 style={styles.statInRow}
               />
               <StatCard
                 label="Savings Rate"
-                value={`${Math.round(savingsRate)}%`}
-                trend={savingsTrend.text}
-                positive={savingsTrend.positive}
+                value={`${Math.round(metrics.savingsRate)}%`}
+                trend={metrics.savingsTrend.text}
+                positive={metrics.savingsTrend.positive}
                 icon={<TrendIcon />}
                 iconColor={colors.blue}
                 style={styles.statInRow}
@@ -212,29 +279,58 @@ export default function HomeScreen() {
             </View>
           </View>
 
+          {/* Wallets Banner */}
           <Pressable
             accessibilityRole="button"
-            onPress={() => router.push("/wallet" as Href)}
-            style={[
+            accessibilityLabel={
+              walletSummary.activeCount === 0
+                ? "Wallets: Add cash, bank accounts, or cards"
+                : `Wallets: ${walletSummary.activeCount} active, total ${money(walletSummary.total)}`
+            }
+            onPress={() => navigateTo("/wallet" as Href)}
+            style={({ pressed }) => [
               styles.walletBanner,
-              { backgroundColor: colors.bgCard, borderColor: colors.grid },
+              {
+                backgroundColor: colors.bgCard,
+                borderColor: colors.grid,
+                opacity: pressed ? 0.85 : 1,
+                transform: [{ scale: pressed ? 0.99 : 1 }],
+              },
             ]}
           >
             <View style={styles.walletCopy}>
               <ThemedText style={[styles.cardTitle, { color: colors.text }]}>
                 Wallets
               </ThemedText>
-              <ThemedText style={{ color: colors.muted }}>
+              <ThemedText style={[styles.walletSub, { color: colors.muted }]}>
                 {walletSummary.activeCount === 0
                   ? "Track cash, bank accounts, and cards"
-                  : `${walletSummary.activeCount} active ${walletSummary.activeCount === 1 ? "wallet" : "wallets"}`}
+                  : `${walletSummary.activeCount} active ${
+                      walletSummary.activeCount === 1 ? "wallet" : "wallets"
+                    }`}
               </ThemedText>
             </View>
-            <ThemedText style={{ color: colors.text, fontWeight: "800" }}>
-              {walletSummary.activeCount === 0 ? "Add" : money(walletSummary.total)}
-            </ThemedText>
+            <View style={styles.walletRight}>
+              <ThemedText
+                style={[
+                  styles.walletValue,
+                  {
+                    color:
+                      walletSummary.activeCount === 0
+                        ? colors.green
+                        : colors.text,
+                  },
+                ]}
+              >
+                {walletSummary.activeCount === 0
+                  ? "Add"
+                  : money(walletSummary.total)}
+              </ThemedText>
+              <ChevronRightIcon color={colors.muted} />
+            </View>
           </Pressable>
 
+          {/* Chart & Budget Summary */}
           <View style={[styles.middleRow, isWide && styles.middleRowWide]}>
             <AppCard style={[styles.sectionCard, isWide && styles.chartCard]}>
               <MonthlyBalanceChart title="Monthly Balance" />
@@ -245,11 +341,17 @@ export default function HomeScreen() {
                 <ThemedText style={[styles.cardTitle, { color: colors.text }]}>
                   Budget Summary
                 </ThemedText>
-                <TouchableOpacity onPress={() => router.push("/budget" as Href)}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="View all budgets"
+                  hitSlop={8}
+                  onPress={() => navigateTo("/budget" as Href)}
+                  style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+                >
                   <ThemedText style={[styles.linkText, { color: colors.green }]}>
                     View All
                   </ThemedText>
-                </TouchableOpacity>
+                </Pressable>
               </View>
 
               {budgetMonth.monthlyBudget > 0 ? (
@@ -262,9 +364,13 @@ export default function HomeScreen() {
               ) : null}
 
               {budgetRows.length === 0 ? (
-                <ThemedText style={{ color: colors.muted }}>
-                  No budget activity this month.
-                </ThemedText>
+                <View style={styles.emptyState}>
+                  <ThemedText
+                    style={[styles.emptyText, { color: colors.muted }]}
+                  >
+                    No budget activity this month.
+                  </ThemedText>
+                </View>
               ) : (
                 <View>
                   {budgetRows.map((row, index) => (
@@ -275,7 +381,7 @@ export default function HomeScreen() {
                       limit={row.limit}
                       mask={hideBalances}
                       last={index === budgetRows.length - 1}
-                      onPress={() => router.push("/budget" as Href)}
+                      onPress={() => navigateTo("/budget" as Href)}
                     />
                   ))}
                 </View>
@@ -283,24 +389,31 @@ export default function HomeScreen() {
             </AppCard>
           </View>
 
+          {/* Recent Transactions */}
           <AppCard style={styles.sectionCard}>
             <View style={styles.sectionHeader}>
               <ThemedText style={[styles.cardTitle, { color: colors.text }]}>
                 Recent Transactions
               </ThemedText>
-              <TouchableOpacity
-                onPress={() => router.push("/transaction" as Href)}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="View all transactions"
+                hitSlop={8}
+                onPress={() => navigateTo("/transaction" as Href)}
+                style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
               >
                 <ThemedText style={[styles.linkText, { color: colors.green }]}>
                   View All
                 </ThemedText>
-              </TouchableOpacity>
+              </Pressable>
             </View>
 
             {recent.length === 0 ? (
-              <ThemedText style={{ color: colors.muted }}>
-                No transactions yet.
-              </ThemedText>
+              <View style={styles.emptyState}>
+                <ThemedText style={[styles.emptyText, { color: colors.muted }]}>
+                  No transactions yet.
+                </ThemedText>
+              </View>
             ) : isWide ? (
               <View style={styles.table}>
                 <View
@@ -354,14 +467,22 @@ export default function HomeScreen() {
                 </View>
                 {recent.map((tx, index) => {
                   const isIncome = tx.amount > 0;
-                  const transfer = tx.category === "Transfer";
+                  const isTransfer = tx.category === "Transfer";
+                  const amountPrefix = isTransfer ? "" : isIncome ? "+" : "-";
+                  const amountColor = isTransfer
+                    ? colors.blue
+                    : isIncome
+                      ? colors.green
+                      : colors.red;
+
                   return (
                     <View
-                      key={tx.id ?? `recent-${tx.name}-${tx.amount}-${index}`}
+                      key={tx.id ?? `${tx.date}-${tx.name}-${tx.amount}-${index}`}
                       style={[
                         styles.tableRow,
                         { borderBottomColor: colors.grid },
-                        isIncome && { backgroundColor: colors.incomeTint },
+                        isIncome &&
+                          !isTransfer && { backgroundColor: colors.incomeTint },
                       ]}
                     >
                       <View style={[styles.colTitle, styles.tableTitleCell]}>
@@ -393,7 +514,9 @@ export default function HomeScreen() {
                           styles.tableCellMuted,
                           styles.colCat,
                           {
-                            color: isIncome ? colors.green : colors.muted,
+                            color: isIncome && !isTransfer
+                              ? colors.green
+                              : colors.muted,
                           },
                         ]}
                         numberOfLines={1}
@@ -413,14 +536,12 @@ export default function HomeScreen() {
                         style={[
                           styles.tableCell,
                           styles.colAmount,
-                          {
-                            color: transfer ? colors.blue : isIncome ? colors.green : colors.red,
-                          },
+                          { color: amountColor },
                         ]}
                       >
                         {hideBalances
                           ? "••••••"
-                          : `${isIncome ? "+" : "-"}${formatINR(Math.abs(tx.amount))}`}
+                          : `${amountPrefix}${formatCurrency(Math.abs(tx.amount))}`}
                       </ThemedText>
                     </View>
                   );
@@ -430,7 +551,7 @@ export default function HomeScreen() {
               <View style={styles.transactionList}>
                 {recent.map((tx, index) => (
                   <TransactionRow
-                    key={tx.id ?? `recent-card-${tx.name}-${tx.amount}-${index}`}
+                    key={tx.id ?? `${tx.date}-${tx.name}-${tx.amount}-${index}`}
                     tx={tx}
                     variant="card"
                   />
@@ -460,26 +581,28 @@ const styles = StyleSheet.create({
     alignSelf: "center",
     paddingHorizontal: 24,
   },
-  welcomeBlock: { gap: 2, alignItems: "center", paddingVertical: 4 },
+  currencyIcon: {
+    fontWeight: "800",
+    fontSize: 16,
+  },
+  welcomeBlock: {
+    gap: 4,
+    paddingVertical: 4,
+  },
   welcomeTitle: {
     fontSize: 22,
     fontWeight: "700",
-    textAlign: "center",
-  },
-  welcomeName: {
-    fontSize: 22,
-    fontWeight: "700",
-    textAlign: "center",
+    letterSpacing: -0.3,
   },
   welcomeSubtitle: {
     fontSize: 13,
-    textAlign: "center",
-    marginTop: 2,
   },
   statsGrid: { gap: 12 },
+  statsRow: { flexDirection: "row", alignItems: "stretch", gap: 12 },
+  statInRow: { flex: 1, minWidth: 0 },
   walletBanner: {
     borderWidth: 1,
-    borderRadius: 22,
+    borderRadius: 18,
     paddingHorizontal: 16,
     paddingVertical: 14,
     flexDirection: "row",
@@ -488,9 +611,16 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   walletCopy: { flex: 1, minWidth: 0, gap: 2 },
-  statsStack: { gap: 12 },
-  statsRow: { flexDirection: "row", alignItems: "stretch", gap: 12 },
-  statInRow: { flex: 1, minWidth: 0 },
+  walletSub: { fontSize: 13 },
+  walletRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  walletValue: {
+    fontSize: 15,
+    fontWeight: "800",
+  },
   middleRow: { gap: 16 },
   middleRowWide: { flexDirection: "row", alignItems: "stretch" },
   sectionCard: { padding: 18, gap: 14, borderRadius: 16 },
@@ -504,6 +634,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   linkText: { fontSize: 13, fontWeight: "600" },
+  emptyState: {
+    paddingVertical: 16,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  emptyText: {
+    fontSize: 13,
+  },
   transactionList: { gap: 10 },
   table: { gap: 0 },
   tableHead: {
