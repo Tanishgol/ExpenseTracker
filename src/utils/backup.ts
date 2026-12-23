@@ -1,6 +1,7 @@
 import type { TransactionRecord } from "@/types/transaction";
 import type { TransferRecord, WalletRecord, WalletType } from "@/types/wallet";
 import { isCurrencyCode, type CurrencyCode } from "@/utils/currency";
+import { repairTransferTransactions } from "@/utils/wallets";
 
 const WALLET_TYPES = new Set<WalletType>(["cash", "bank", "credit", "debit", "savings", "other"]);
 
@@ -186,7 +187,15 @@ export function parseBackup(raw: string): { backup: BackupData } | { error: stri
     if (!walletIds.has(transfer.fromWalletId) || !walletIds.has(transfer.toWalletId)) {
       return { error: "A transfer points at a wallet that is not in the file." };
     }
-    const legs = transactions.filter((tx) => tx.transferId === transfer.id);
+  }
+  const repaired = repairTransferTransactions(
+    transactions,
+    transfers,
+    (id) => wallets.find((wallet) => wallet.id === id)?.name ?? "",
+  );
+  const checkedTransactions = repaired.transactions;
+  for (const transfer of transfers) {
+    const legs = checkedTransactions.filter((tx) => tx.transferId === transfer.id);
     const outgoing = legs.find((tx) => tx.type === "expense" && tx.walletId === transfer.fromWalletId);
     const incoming = legs.find((tx) => tx.type === "income" && tx.walletId === transfer.toWalletId);
     if (!outgoing || !incoming || outgoing.amount !== transfer.amount || incoming.amount !== transfer.amount) {
@@ -234,7 +243,7 @@ export function parseBackup(raw: string): { backup: BackupData } | { error: stri
       app: "ExpenseTracker",
       appVersion: text(parsed.appVersion),
       exportedAt: text(parsed.exportedAt),
-      transactions,
+      transactions: checkedTransactions,
       wallets,
       transfers,
       budget: {

@@ -3,6 +3,7 @@ import {
     useContext,
     useEffect,
     useMemo,
+    useRef,
     useState,
     type ReactNode,
 } from "react";
@@ -20,7 +21,8 @@ import {
     type WalletType,
 } from "@/types/wallet";
 import { isCurrencyCode, type CurrencyCode } from "@/utils/currency";
-import { walletBalance } from "@/utils/wallets";
+import { roundMoney } from "@/utils/money";
+import { repairTransferTransactions, transferLegs, walletBalance } from "@/utils/wallets";
 
 type WalletStore = {
   wallets: WalletRecord[];
@@ -31,6 +33,7 @@ type WalletsValue = {
   ready: boolean;
   wallets: WalletRecord[];
   transfers: TransferRecord[];
+  transferReviewIds: string[];
   addWallet: (draft: WalletDraft) => WalletRecord;
   updateWallet: (id: string, draft: WalletDraft) => void;
   deleteWallet: (id: string) => void;
@@ -43,6 +46,16 @@ type WalletsValue = {
     date: string;
     note: string;
   }) => void;
+  updateTransfer: (
+    id: string,
+    input: {
+      fromWalletId: string;
+      toWalletId: string;
+      amount: number;
+      date: string;
+      note: string;
+    },
+  ) => void;
   removeTransfer: (id: string) => void;
   clearWallets: () => void;
   replaceWallets: (wallets: WalletRecord[], transfers: TransferRecord[]) => void;
@@ -116,6 +129,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const [wallets, setWallets] = useState<WalletRecord[]>([]);
   const [transfers, setTransfers] = useState<TransferRecord[]>([]);
   const [ready, setReady] = useState(false);
+  const transferLock = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -147,6 +161,25 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     saveJson(STORAGE_KEY, { wallets, transfers });
   }, [ready, transfers, wallets]);
 
+  useEffect(() => {
+    if (!ready || !transactionsApi.ready) return;
+    const repaired = repairTransferTransactions(
+      transactionsApi.transactions,
+      transfers,
+      (id) => wallets.find((wallet) => wallet.id === id)?.name ?? "",
+    );
+    if (repaired.changed) transactionsApi.replaceTransactions(repaired.transactions);
+  }, [ready, transactionsApi, transfers, wallets]);
+
+  const transferReviewIds = useMemo(() => {
+    if (!ready || !transactionsApi.ready) return [];
+    return repairTransferTransactions(
+      transactionsApi.transactions,
+      transfers,
+      (id) => wallets.find((wallet) => wallet.id === id)?.name ?? "",
+    ).ambiguous;
+  }, [ready, transactionsApi, transfers, wallets]);
+
   const value = useMemo<WalletsValue>(() => {
     const ensureDefault = (items: WalletRecord[]) => {
       const active = items.filter((wallet) => !wallet.archived);
@@ -162,6 +195,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       ready,
       wallets,
       transfers,
+      transferReviewIds,
       addWallet: (draft) => {
         const record: WalletRecord = {
           ...draft,
@@ -207,54 +241,97 @@ export function WalletProvider({ children }: { children: ReactNode }) {
         );
       },
       createTransfer: (input) => {
-        const from = wallets.find((wallet) => wallet.id === input.fromWalletId);
-        const to = wallets.find((wallet) => wallet.id === input.toWalletId);
-        if (!from || !to) throw new Error("Choose two wallets.");
-        if (from.id === to.id) throw new Error("Choose two different wallets.");
-        if (from.archived || to.archived) throw new Error("Archived wallets cannot transfer.");
-        if (!Number.isFinite(input.amount) || input.amount <= 0) {
-          throw new Error("Enter an amount greater than zero.");
-        }
-        const available = walletBalance(from, transactionsApi.transactions, transfers);
-        if (input.amount > available + 0.001) {
-          throw new Error("That amount is higher than the source wallet balance.");
-        }
-        const id = createId();
-        const createdAt = new Date().toISOString();
-        const transfer: TransferRecord = {
-          id,
-          fromWalletId: from.id,
-          toWalletId: to.id,
-          amount: input.amount,
-          date: input.date,
-          note: input.note.trim(),
-          createdAt,
-        };
-        transactionsApi.addTransactions([
-          {
-            title: `Transfer to ${to.name}`,
-            category: "Transfer",
-            type: "expense",
-            amount: input.amount,
+        if (transferLock.current) throw new Error("A transfer is already being saved.");
+        transferLock.current = true;
+        try {
+          const from = wallets.find((wallet) => wallet.id === input.fromWalletId);
+          const to = wallets.find((wallet) => wallet.id === input.toWalletId);
+          if (!from || !to) throw new Error("Choose two wallets.");
+          if (from.id === to.id) throw new Error("Choose two different wallets.");
+          if (from.archived || to.archived) throw new Error("Archived wallets cannot transfer.");
+          const amount = roundMoney(input.amount);
+          if (!Number.isFinite(amount) || amount <= 0) {
+            throw new Error("Enter an amount greater than zero.");
+          }
+          const available = walletBalance(from, transactionsApi.transactions, transfers);
+          if (amount > available + 0.001) {
+            throw new Error("That amount is higher than the source wallet balance.");
+          }
+          const id = createId();
+          if (transfers.some((transfer) => transfer.id === id)) {
+            throw new Error("Could not save this transfer.");
+          }
+          const createdAt = new Date().toISOString();
+          const transfer: TransferRecord = {
+            id,
+            fromWalletId: from.id,
+            toWalletId: to.id,
+            amount,
             date: input.date,
-            description: input.note.trim(),
-            walletId: from.id,
-            transferId: id,
+            note: input.note.trim(),
             createdAt,
-          },
-          {
-            title: `Transfer from ${from.name}`,
-            category: "Transfer",
-            type: "income",
-            amount: input.amount,
+          };
+          transactionsApi.addTransactions(
+            transferLegs(transfer, from.name, to.name).map((leg) => ({ ...leg, createdAt })),
+          );
+          setTransfers((current) => [transfer, ...current]);
+        } finally {
+          transferLock.current = false;
+        }
+      },
+      updateTransfer: (id, input) => {
+        if (transferLock.current) throw new Error("A transfer is already being saved.");
+        transferLock.current = true;
+        try {
+          const existing = transfers.find((transfer) => transfer.id === id);
+          if (!existing) throw new Error("That transfer is no longer available.");
+          const from = wallets.find((wallet) => wallet.id === input.fromWalletId);
+          const to = wallets.find((wallet) => wallet.id === input.toWalletId);
+          if (!from || !to) throw new Error("Choose two wallets.");
+          if (from.id === to.id) throw new Error("Choose two different wallets.");
+          if (from.archived || to.archived) throw new Error("Archived wallets cannot transfer.");
+          const amount = roundMoney(input.amount);
+          if (!Number.isFinite(amount) || amount <= 0) {
+            throw new Error("Enter an amount greater than zero.");
+          }
+          const restored = existing.fromWalletId === from.id ? existing.amount : 0;
+          const available =
+            walletBalance(from, transactionsApi.transactions, transfers) + restored;
+          if (amount > available + 0.001) {
+            throw new Error("That amount is higher than the source wallet balance.");
+          }
+          const next: TransferRecord = {
+            ...existing,
+            fromWalletId: from.id,
+            toWalletId: to.id,
+            amount,
             date: input.date,
-            description: input.note.trim(),
-            walletId: to.id,
-            transferId: id,
-            createdAt,
-          },
-        ]);
-        setTransfers((current) => [transfer, ...current]);
+            note: input.note.trim(),
+          };
+          const legs = transferLegs(next, from.name, to.name);
+          const outgoingLegs = transactionsApi.transactions.filter(
+            (tx) => tx.transferId === id && tx.type === "expense",
+          );
+          const incomingLegs = transactionsApi.transactions.filter(
+            (tx) => tx.transferId === id && tx.type === "income",
+          );
+          if (outgoingLegs.length !== 1 || incomingLegs.length !== 1) {
+            throw new Error("This transfer is missing a matching transaction.");
+          }
+          transactionsApi.updateTransaction(outgoingLegs[0].id, {
+            ...outgoingLegs[0],
+            ...legs[0],
+          });
+          transactionsApi.updateTransaction(incomingLegs[0].id, {
+            ...incomingLegs[0],
+            ...legs[1],
+          });
+          setTransfers((current) =>
+            current.map((transfer) => (transfer.id === id ? next : transfer)),
+          );
+        } finally {
+          transferLock.current = false;
+        }
       },
       removeTransfer: (id) => {
         transactionsApi.removeTransferTransactions(id);
@@ -269,7 +346,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
         setTransfers(nextTransfers);
       },
     };
-  }, [ready, transactionsApi, transfers, wallets]);
+  }, [ready, transactionsApi, transferReviewIds, transfers, wallets]);
 
   return (
     <WalletsContext.Provider value={value}>{children}</WalletsContext.Provider>

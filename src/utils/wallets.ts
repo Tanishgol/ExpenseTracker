@@ -7,6 +7,115 @@ import {
 import { isTransfer, type TransactionRecord } from "@/types/transaction";
 import { roundMoney } from "@/utils/money";
 
+export function transferLegs(
+  transfer: TransferRecord,
+  fromName: string,
+  toName: string,
+): Omit<TransactionRecord, "id" | "createdAt">[] {
+  return [
+    {
+      title: `Transfer from ${fromName}`,
+      category: "Transfer",
+      type: "expense",
+      amount: transfer.amount,
+      date: transfer.date,
+      description: transfer.note,
+      walletId: transfer.fromWalletId,
+      transferId: transfer.id,
+    },
+    {
+      title: `Transfer to ${toName}`,
+      category: "Transfer",
+      type: "income",
+      amount: transfer.amount,
+      date: transfer.date,
+      description: transfer.note,
+      walletId: transfer.toWalletId,
+      transferId: transfer.id,
+    },
+  ];
+}
+
+function legMatches(
+  tx: TransactionRecord,
+  transfer: TransferRecord,
+  side: "out" | "in",
+) {
+  if (tx.transferId !== transfer.id || tx.amount !== transfer.amount) return false;
+  if (side === "out") return tx.type === "expense" && tx.walletId === transfer.fromWalletId;
+  return tx.type === "income" && tx.walletId === transfer.toWalletId;
+}
+
+/** The transfer record is the source of truth. Only a clear reversal is rewritten. */
+export function repairTransferTransactions(
+  transactions: TransactionRecord[],
+  transfers: TransferRecord[],
+  walletName: (id: string) => string,
+): { transactions: TransactionRecord[]; changed: boolean; ambiguous: string[] } {
+  let next = transactions;
+  let changed = false;
+  const ambiguous: string[] = [];
+  for (const transfer of transfers) {
+    const legs = next.filter((tx) => tx.transferId === transfer.id);
+    const outgoing = legs.filter((tx) => legMatches(tx, transfer, "out"));
+    const incoming = legs.filter((tx) => legMatches(tx, transfer, "in"));
+    if (legs.length === 2 && outgoing.length === 1 && incoming.length === 1) {
+      const fromName = walletName(transfer.fromWalletId);
+      const toName = walletName(transfer.toWalletId);
+      const outTitle = fromName ? `Transfer from ${fromName}` : outgoing[0].title;
+      const inTitle = toName ? `Transfer to ${toName}` : incoming[0].title;
+      if (outgoing[0].title === outTitle && incoming[0].title === inTitle) continue;
+      next = next.map((tx) => {
+        if (tx.id === outgoing[0].id) return { ...tx, title: outTitle };
+        if (tx.id === incoming[0].id) return { ...tx, title: inTitle };
+        return tx;
+      });
+      changed = true;
+      continue;
+    }
+
+    const swappedOut = legs.filter(
+      (tx) =>
+        tx.amount === transfer.amount &&
+        tx.type === "expense" &&
+        tx.walletId === transfer.toWalletId,
+    );
+    const swappedIn = legs.filter(
+      (tx) =>
+        tx.amount === transfer.amount &&
+        tx.type === "income" &&
+        tx.walletId === transfer.fromWalletId,
+    );
+    if (legs.length !== 2 || swappedOut.length !== 1 || swappedIn.length !== 1) {
+      ambiguous.push(transfer.id);
+      continue;
+    }
+    const fromName = walletName(transfer.fromWalletId) || "wallet";
+    const toName = walletName(transfer.toWalletId) || "wallet";
+    next = next.map((tx) => {
+      if (tx.id === swappedOut[0].id) {
+        return {
+          ...tx,
+          title: `Transfer from ${fromName}`,
+          type: "expense",
+          walletId: transfer.fromWalletId,
+        };
+      }
+      if (tx.id === swappedIn[0].id) {
+        return {
+          ...tx,
+          title: `Transfer to ${toName}`,
+          type: "income",
+          walletId: transfer.toWalletId,
+        };
+      }
+      return tx;
+    });
+    changed = true;
+  }
+  return { transactions: next, changed, ambiguous };
+}
+
 export function walletTypeLabel(wallet: {
   type: WalletType;
   customType?: string;

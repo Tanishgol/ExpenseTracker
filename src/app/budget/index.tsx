@@ -4,7 +4,7 @@ import { SavingGoalsSection } from "@/components/budget/SavingGoalsSection";
 import { ThemedText } from "@/components/common/themed-text";
 import { AppSpacing, BottomTabInset } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Animated,
   KeyboardAvoidingView,
@@ -30,7 +30,7 @@ export default function BudgetScreen() {
   const [trackWidth, setTrackWidth] = useState(0);
 
   const activeIndex = TABS.findIndex((item) => item.id === tab);
-  const progress = useRef(new Animated.Value(activeIndex)).current;
+  const [progress] = useState(() => new Animated.Value(activeIndex));
 
   useEffect(() => {
     Animated.spring(progress, {

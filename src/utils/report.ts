@@ -1,5 +1,6 @@
 import type { TransactionRecord } from "@/types/transaction";
 import { isTransfer } from "@/types/transaction";
+import { roundMoney } from "@/utils/money";
 import {
   addDays,
   daysBetweenInclusive,
@@ -64,6 +65,26 @@ export function percentChange(
 ): number | null {
   if (previous === 0) return current === 0 ? 0 : null;
   return ((current - previous) / previous) * 100;
+}
+
+const EARNED_INCOME = new Set([
+  "Salary",
+  "Freelance",
+  "Business",
+  "Investments",
+  "Rental Income",
+]);
+
+/** Gifts and other incoming money stay income. Transfers are excluded. */
+export function splitIncome(transactions: TransactionRecord[]) {
+  let earned = 0;
+  let other = 0;
+  for (const tx of transactions) {
+    if (tx.type !== "income" || isTransfer(tx)) continue;
+    if (EARNED_INCOME.has(tx.category)) earned += tx.amount;
+    else other += tx.amount;
+  }
+  return { earned: roundMoney(earned), other: roundMoney(other) };
 }
 
 export function summarize(transactions: TransactionRecord[]) {

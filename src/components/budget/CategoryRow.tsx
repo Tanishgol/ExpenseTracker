@@ -1,7 +1,7 @@
 import { ThemedText } from "@/components/common/themed-text";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { ProgressBar } from "@/components/ui/ProgressBar";
-import { getBudgetColor } from "@/constants/theme";
+import { colorWithAlpha, getBudgetColor } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
 import { useCurrency } from "@/hooks/use-currency";
 import { memo } from "react";
@@ -81,10 +81,10 @@ export const CategoryRow = memo(function CategoryRow({
             <View
               style={[
                 styles.flagBadge,
-                { backgroundColor: `${flagColor}1A` },
+                { backgroundColor: colorWithAlpha(flagColor, 0.18) },
               ]}
             >
-              <ThemedText style={[styles.flag, { color: flagColor }]}>
+              <ThemedText style={[styles.flag, { color: colors.text }]}>
                 {flag}
               </ThemedText>
             </View>
@@ -122,6 +122,7 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     paddingHorizontal: 7,
     paddingVertical: 2,
+    flexShrink: 0,
   },
   flag: {
     fontSize: 10,

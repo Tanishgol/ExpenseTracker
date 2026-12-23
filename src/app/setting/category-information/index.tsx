@@ -1,4 +1,8 @@
 import { ThemedText } from "@/components/common/themed-text";
+import {
+  KeyboardField,
+  KeyboardScrollView,
+} from "@/components/forms/keyboard-scroll";
 import { AppCard } from "@/components/ui/AppCard";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { ProgressBar } from "@/components/ui/ProgressBar";
@@ -12,15 +16,14 @@ import {
   colorWithAlpha,
   getCategoryColor,
 } from "@/constants/theme";
-import { useCurrency } from "@/hooks/use-currency";
 import { useAppColors } from "@/hooks/theme-preference";
+import { useCurrency } from "@/hooks/use-currency";
 import { useDisplayAmount } from "@/store/profile";
 import { useTransactions } from "@/store/transactions";
 import { currentMonthKey } from "@/utils/dates";
 import { router, type Href } from "expo-router";
-import { useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import { KeyboardField, KeyboardScrollView } from "@/components/forms/keyboard-scroll";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Svg, { Circle, Path } from "react-native-svg";
 
@@ -35,7 +38,6 @@ const SORTS: { key: Sort; label: string }[] = [
 const plural = (n: number, one: string, many = `${one}s`) =>
   `${n} ${n === 1 ? one : many}`;
 
-// Typical expenses that contain the search text.
 function hitsFor(typical: readonly string[], q: string) {
   if (!q) return [];
   return typical.filter((item) => item.toLowerCase().includes(q));
@@ -50,48 +52,67 @@ export default function CategoryInformationScreen() {
   const [sort, setSort] = useState<Sort>("guide");
   const [openName, setOpenName] = useState<string | null>(null);
 
-  const money = (value: number) => displayAmount(value, formatINR);
+  const money = useCallback(
+    (value: number) => displayAmount(value, formatINR),
+    [displayAmount, formatINR],
+  );
 
   // Transaction counts are all-time; amounts are for the current month.
-  const monthKey = currentMonthKey();
-  const counts: Record<string, number> = {};
-  const monthSpent: Record<string, number> = {};
-  let monthTotal = 0;
-  for (const tx of transactions) {
-    if (tx.type !== "expense" || tx.transferId) continue;
-    counts[tx.category] = (counts[tx.category] ?? 0) + 1;
-    if (tx.date.startsWith(monthKey)) {
-      monthSpent[tx.category] = (monthSpent[tx.category] ?? 0) + tx.amount;
-      monthTotal += tx.amount;
-    }
-  }
+  const { counts, monthSpent, monthTotal, top, usedThisMonth } = useMemo(() => {
+    const monthKey = currentMonthKey();
+    const nextCounts: Record<string, number> = {};
+    const nextMonthSpent: Record<string, number> = {};
+    let total = 0;
 
-  let top: { name: string; spent: number } | null = null;
-  for (const guide of EXPENSE_CATEGORY_GUIDE) {
-    const spent = monthSpent[guide.name] ?? 0;
-    if (spent > (top?.spent ?? 0)) top = { name: guide.name, spent };
-  }
-  const usedThisMonth = EXPENSE_CATEGORY_GUIDE.filter(
-    (g) => (monthSpent[g.name] ?? 0) > 0,
-  ).length;
+    for (const tx of transactions) {
+      if (tx.type !== "expense" || tx.transferId) continue;
+      nextCounts[tx.category] = (nextCounts[tx.category] ?? 0) + 1;
+      if (tx.date.startsWith(monthKey)) {
+        nextMonthSpent[tx.category] =
+          (nextMonthSpent[tx.category] ?? 0) + tx.amount;
+        total += tx.amount;
+      }
+    }
+
+    let leading: { name: string; spent: number } | null = null;
+    let activeCount = 0;
+    for (const guide of EXPENSE_CATEGORY_GUIDE) {
+      const spent = nextMonthSpent[guide.name] ?? 0;
+      if (spent > 0) activeCount += 1;
+      if (spent > (leading?.spent ?? 0)) leading = { name: guide.name, spent };
+    }
+
+    return {
+      counts: nextCounts,
+      monthSpent: nextMonthSpent,
+      monthTotal: total,
+      top: leading,
+      usedThisMonth: activeCount,
+    };
+  }, [transactions]);
 
   const q = query.trim().toLowerCase();
-  const rows = EXPENSE_CATEGORY_GUIDE.map((guide) => ({
-    guide,
-    count: counts[guide.name] ?? 0,
-    spent: monthSpent[guide.name] ?? 0,
-    hits: hitsFor(guide.typical, q),
-  })).filter(
-    (r) =>
-      !q ||
-      r.guide.name.toLowerCase().includes(q) ||
-      r.guide.description.toLowerCase().includes(q) ||
-      r.hits.length > 0,
-  );
-  if (sort === "used") rows.sort((a, b) => b.count - a.count);
-  if (sort === "spend") rows.sort((a, b) => b.spent - a.spent);
 
-  const onSearch = (value: string) => {
+  const rows = useMemo(() => {
+    const list = EXPENSE_CATEGORY_GUIDE.map((guide) => ({
+      guide,
+      count: counts[guide.name] ?? 0,
+      spent: monthSpent[guide.name] ?? 0,
+      hits: hitsFor(guide.typical, q),
+    })).filter(
+      (r) =>
+        !q ||
+        r.guide.name.toLowerCase().includes(q) ||
+        r.guide.description.toLowerCase().includes(q) ||
+        r.hits.length > 0,
+    );
+
+    if (sort === "used") list.sort((a, b) => b.count - a.count);
+    if (sort === "spend") list.sort((a, b) => b.spent - a.spent);
+    return list;
+  }, [counts, monthSpent, q, sort]);
+
+  const onSearch = useCallback((value: string) => {
     setQuery(value);
     const next = value.trim().toLowerCase();
     if (!next) return;
@@ -100,18 +121,28 @@ export default function CategoryInformationScreen() {
       (g) => hitsFor(g.typical, next).length > 0,
     );
     if (first) setOpenName(first.name);
-  };
+  }, []);
 
-  const cycleSort = () => {
-    const index = SORTS.findIndex((s) => s.key === sort);
-    setSort(SORTS[(index + 1) % SORTS.length].key);
-  };
+  const clearSearch = useCallback(() => {
+    setQuery("");
+  }, []);
 
-  const openCategory = (category: string) => {
+  const cycleSort = useCallback(() => {
+    setSort((current) => {
+      const index = SORTS.findIndex((s) => s.key === current);
+      return SORTS[(index + 1) % SORTS.length].key;
+    });
+  }, []);
+
+  const handleToggle = useCallback((name: string) => {
+    setOpenName((current) => (current === name ? null : name));
+  }, []);
+
+  const openCategory = useCallback((category: string) => {
     router.push(
       `/transaction?category=${encodeURIComponent(category)}` as Href,
     );
-  };
+  }, []);
 
   const sortLabel = SORTS.find((s) => s.key === sort)?.label;
 
@@ -147,7 +178,7 @@ export default function CategoryInformationScreen() {
               {money(monthTotal)}
             </ThemedText>
             <ThemedText style={[styles.meta, { color: colors.muted }]}>
-              {top
+              {top && monthTotal > 0
                 ? `${top.name} leads at ${Math.round((top.spent / monthTotal) * 100)}% · ${usedThisMonth} of ${EXPENSE_CATEGORY_GUIDE.length} categories used`
                 : "No expenses recorded this month"}
             </ThemedText>
@@ -190,8 +221,9 @@ export default function CategoryInformationScreen() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Clear search"
-                onPress={() => setQuery("")}
+                onPress={clearSearch}
                 hitSlop={10}
+                style={({ pressed }) => pressed && styles.pressed}
               >
                 <ThemedText style={{ color: colors.muted, fontSize: 16 }}>
                   ✕
@@ -211,9 +243,10 @@ export default function CategoryInformationScreen() {
               accessibilityRole="button"
               accessibilityLabel={`Sort: ${sortLabel}. Tap to change.`}
               onPress={cycleSort}
-              style={[
+              style={({ pressed }) => [
                 styles.sortPill,
                 { backgroundColor: colors.bgInner, borderColor: colors.grid },
+                pressed && styles.pressed,
               ]}
             >
               <ThemedText style={[styles.sortText, { color: colors.muted }]}>
@@ -233,8 +266,9 @@ export default function CategoryInformationScreen() {
                 </ThemedText>
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() => setQuery("")}
+                  onPress={clearSearch}
                   hitSlop={8}
+                  style={({ pressed }) => pressed && styles.pressed}
                 >
                   <ThemedText
                     style={{ color: colors.green, fontWeight: "700" }}
@@ -255,12 +289,8 @@ export default function CategoryInformationScreen() {
                   expanded={openName === guide.name}
                   last={index === rows.length - 1}
                   money={money}
-                  onToggle={() =>
-                    setOpenName((current) =>
-                      current === guide.name ? null : guide.name,
-                    )
-                  }
-                  onView={() => openCategory(guide.name)}
+                  onToggle={handleToggle}
+                  onView={openCategory}
                 />
               ))
             )}
@@ -271,7 +301,7 @@ export default function CategoryInformationScreen() {
   );
 }
 
-function CategoryItem({
+const CategoryItem = memo(function CategoryItem({
   guide,
   count,
   spent,
@@ -291,8 +321,8 @@ function CategoryItem({
   expanded: boolean;
   last: boolean;
   money: (value: number) => string;
-  onToggle: () => void;
-  onView: () => void;
+  onToggle: (name: string) => void;
+  onView: (name: string) => void;
 }) {
   const colors = useAppColors();
   const accent = getCategoryColor(guide.name, colors);
@@ -318,8 +348,8 @@ function CategoryItem({
         accessibilityRole="button"
         accessibilityLabel={label}
         accessibilityState={{ expanded }}
-        onPress={onToggle}
-        style={styles.itemHead}
+        onPress={() => onToggle(guide.name)}
+        style={({ pressed }) => [styles.itemHead, pressed && styles.pressed]}
       >
         <CategoryIcon category={guide.name} size={16} boxSize={36} />
         <View style={styles.itemCopy}>
@@ -412,8 +442,12 @@ function CategoryItem({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`View ${guide.name} transactions`}
-              onPress={onView}
-              style={[styles.viewButton, { backgroundColor: colors.green }]}
+              onPress={() => onView(guide.name)}
+              style={({ pressed }) => [
+                styles.viewButton,
+                { backgroundColor: colors.green },
+                pressed && styles.pressedStrong,
+              ]}
             >
               <ThemedText
                 style={[styles.viewButtonText, { color: colors.onAccent }]}
@@ -430,7 +464,7 @@ function CategoryItem({
       ) : null}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   page: { flex: 1 },
@@ -445,6 +479,8 @@ const styles = StyleSheet.create({
     width: "100%",
     alignSelf: "center",
   },
+  pressed: { opacity: 0.7 },
+  pressedStrong: { opacity: 0.85 },
   heading: { gap: 4 },
   title: { fontSize: 24, fontWeight: "700" },
   subtitle: { fontSize: 13, lineHeight: 18 },
@@ -494,7 +530,7 @@ const styles = StyleSheet.create({
   itemCopy: { flex: 1, minWidth: 0, gap: 1 },
   itemName: { fontSize: 15, lineHeight: 20, fontWeight: "700" },
   sub: { fontSize: 12, lineHeight: 16 },
-  itemRight: { alignItems: "flex-end" },
+  itemRight: { alignItems: "flex-end", flexShrink: 0 },
   amount: { fontSize: 14, fontWeight: "700" },
   chevron: { fontSize: 22, lineHeight: 24, width: 14, textAlign: "center" },
 

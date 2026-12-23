@@ -36,6 +36,14 @@ if (fish.length !== 2 || fish[0].walletId === fish[1].walletId) {
 const transfer = data.transfers[0];
 const legs = data.transactions.filter((tx) => tx.transferId === transfer.id);
 if (legs.length !== 2) throw new Error("transfer legs are missing");
+const outgoing = legs.find((tx) => tx.type === "expense");
+const incoming = legs.find((tx) => tx.type === "income");
+if (!outgoing || outgoing.walletId !== transfer.fromWalletId) {
+  throw new Error("preview transfer expense is not on the source wallet");
+}
+if (!incoming || incoming.walletId !== transfer.toWalletId) {
+  throw new Error("preview transfer income is not on the destination wallet");
+}
 const rent = data.transactions.filter((tx) => tx.recurringId === "preview-cut-rent");
 if (rent.length < 3) throw new Error("rent AutoCut rows are missing");
 if (data.budget.goals.length < 2 || data.wallets.length < 4) throw new Error("preview budget or wallets are thin");

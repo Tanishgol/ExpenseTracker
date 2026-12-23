@@ -28,6 +28,7 @@ import {
   percentChange,
   periodRange,
   previousRange,
+  splitIncome,
   summarize,
   type ReportPeriodId,
 } from "@/utils/report";
@@ -115,6 +116,7 @@ export default function ReportScreen() {
   );
 
   const current = useMemo(() => summarize(currentTx), [currentTx]);
+  const incomeSplit = useMemo(() => splitIncome(currentTx), [currentTx]);
   const previous = useMemo(() => summarize(priorTx), [priorTx]);
   const expenseCats = useMemo(
     () => groupByCategory(currentTx, "expense"),
@@ -585,6 +587,10 @@ export default function ReportScreen() {
             incomeCats.length === 0 ? (
               <Empty text="No income recorded in this period." />
             ) : (
+              <>
+              <ThemedText style={{ color: colors.muted }}>
+                Earned {money(incomeSplit.earned)} · Other incoming {money(incomeSplit.other)}
+              </ThemedText>
               <AppCard style={styles.listCard}>
                 {incomeCats.map((item, index) => {
                   const share =
@@ -636,6 +642,7 @@ export default function ReportScreen() {
                   );
                 })}
               </AppCard>
+              </>
             )
           ) : null}
 

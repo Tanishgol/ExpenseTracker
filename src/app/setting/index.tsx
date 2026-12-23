@@ -3,10 +3,7 @@ import { ThemedText } from "@/components/common/themed-text";
 import { FormField } from "@/components/forms/FormField";
 import { FormSheet } from "@/components/forms/FormSheet";
 import { useToast } from "@/components/ui/Toast";
-import {
-  AppSpacing,
-  BottomTabInset,
-} from "@/constants/theme";
+import { AppSpacing, BottomTabInset } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
 import {
   chooseExpenseTrackerFolder,
@@ -32,13 +29,20 @@ import {
   transactionsToCsv,
   type BackupData,
 } from "@/utils/backup";
-import { backupDue, csvExportName, localDay, manualBackupName, nextBackupAt, stampedBackupName } from "@/utils/backup-files";
-import { formatDisplayDate, toISODate } from "@/utils/dates";
+import {
+  backupDue,
+  csvExportName,
+  localDay,
+  manualBackupName,
+  nextBackupAt,
+  stampedBackupName,
+} from "@/utils/backup-files";
 import { CURRENCIES, type CurrencyCode } from "@/utils/currency";
+import { formatDisplayDate, toISODate } from "@/utils/dates";
 import { EMAIL_MAX, isValidEmail, NAME_MAX } from "@/utils/validation";
 import Constants from "expo-constants";
 import * as Crypto from "expo-crypto";
-import { useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Alert,
   Modal,
@@ -53,7 +57,8 @@ import Svg, { Path } from "react-native-svg";
 
 type Editor = "name" | "email" | "currency" | null;
 
-const DELETE_CODE_SHA256 = "3922d8ddcfc0c1e25e55989705786197eff65bbcb460590863b23562ac0dc79c";
+const DELETE_CODE_SHA256 =
+  "3922d8ddcfc0c1e25e55989705786197eff65bbcb460590863b23562ac0dc79c";
 
 const ACCENT_CHOICES = [
   "#16a34a",
@@ -63,7 +68,6 @@ const ACCENT_CHOICES = [
   "#ea580c",
   "#0f766e",
   "#be185d",
-  "#334155",
 ] as const;
 
 export default function SettingScreen() {
@@ -72,7 +76,8 @@ export default function SettingScreen() {
   const profile = useProfile();
   const settings = useSettings();
   const { transactions, clearAll, replaceTransactions } = useTransactions();
-  const { wallets, transfers, clearWallets, replaceWallets, setDefaultWallet } = useWallets();
+  const { wallets, transfers, clearWallets, replaceWallets, setDefaultWallet } =
+    useWallets();
   const {
     monthlyBudget,
     categoryLimits,
@@ -87,7 +92,6 @@ export default function SettingScreen() {
   const [name, setName] = useState(profile.name);
   const [email, setEmail] = useState(profile.email);
   const [currency, setCurrency] = useState<CurrencyCode>(settings.currency);
-  const [applied, setApplied] = useState(false);
   const [nameError, setNameError] = useState("");
   const [emailError, setEmailError] = useState("");
   const [pendingImport, setPendingImport] = useState<BackupData | null>(null);
@@ -98,23 +102,60 @@ export default function SettingScreen() {
   const [currencyQuery, setCurrencyQuery] = useState("");
   const [accentDraft, setAccentDraft] = useState(settings.accent);
 
-  if (profile.ready && settings.ready && !applied) {
+  const hydratedRef = useRef(false);
+
+  // Hydrate drafts cleanly in useEffect instead of during render
+  useEffect(() => {
+    if (!profile.ready || !settings.ready || hydratedRef.current) return;
+    hydratedRef.current = true;
     setName(profile.name.trim());
     setEmail(profile.email.trim());
     setCurrency(settings.currency);
     setAccentDraft(settings.accent);
-    setApplied(true);
-  }
+  }, [
+    profile.ready,
+    profile.name,
+    profile.email,
+    settings.ready,
+    settings.currency,
+    settings.accent,
+  ]);
 
-  const notify = (text: string, kind: "success" | "error" = "success") => {
-    showToast(text, kind);
-  };
+  const notify = useCallback(
+    (text: string, kind: "success" | "error" = "success") => {
+      showToast(text, kind);
+    },
+    [showToast],
+  );
 
   const version =
     Constants.expoConfig?.version ?? Constants.nativeAppVersion ?? "1.0.0";
-  const currencyLabel =
-    CURRENCIES.find((item) => item.code === settings.currency)?.label ??
-    "AUD ($)";
+
+  const currencyLabel = useMemo(
+    () =>
+      CURRENCIES.find((item) => item.code === settings.currency)?.label ??
+      "AUD ($)",
+    [settings.currency],
+  );
+
+  const activeWallets = useMemo(
+    () => wallets.filter((wallet) => !wallet.archived),
+    [wallets],
+  );
+
+  const filteredCurrencies = useMemo(() => {
+    const needle = currencyQuery.trim().toLowerCase();
+    if (!needle) return CURRENCIES;
+    return CURRENCIES.filter((item) =>
+      `${item.code} ${item.symbol} ${item.label}`.toLowerCase().includes(needle),
+    );
+  }, [currencyQuery]);
+
+  const openCurrencyEditor = useCallback(() => {
+    setCurrencyQuery("");
+    setEditor("currency");
+  }, []);
+
   const currentBackup = (): BackupData =>
     snapshotBackup({
       appVersion: version,
@@ -141,7 +182,11 @@ export default function SettingScreen() {
       },
     });
 
-  const shareFile = async (filename: string, contents: string, mimeType: string) => {
+  const shareFile = async (
+    filename: string,
+    contents: string,
+    mimeType: string,
+  ) => {
     try {
       await shareTextFile(filename, contents, mimeType);
       notify("Export ready to share.");
@@ -154,7 +199,7 @@ export default function SettingScreen() {
     const names = new Map(wallets.map((wallet) => [wallet.id, wallet.name]));
     return transactionsToCsv(
       transactions,
-      (id) => (id ? names.get(id) ?? "" : ""),
+      (id) => (id ? (names.get(id) ?? "") : ""),
       settings.currency,
     );
   };
@@ -166,7 +211,10 @@ export default function SettingScreen() {
       settings.updateSettings({ backupFolderUri: uri, lastBackupError: "" });
       notify("Documents/ExpenseTracker is ready. Open it in My Files.");
     } catch (error) {
-      notify(error instanceof Error ? error.message : "Could not create the folder.", "error");
+      notify(
+        error instanceof Error ? error.message : "Could not create the folder.",
+        "error",
+      );
     }
   };
 
@@ -202,7 +250,12 @@ export default function SettingScreen() {
           notify(`Saved ${filename} in Documents/ExpenseTracker.`);
         })
         .catch((error: unknown) => {
-          notify(error instanceof Error ? error.message : "Could not save the CSV file.", "error");
+          notify(
+            error instanceof Error
+              ? error.message
+              : "Could not save the CSV file.",
+            "error",
+          );
         });
     };
     write(false);
@@ -222,13 +275,21 @@ export default function SettingScreen() {
     void saveManualBackup(settings.backupFolderUri, backup, filename)
       .then((result) => {
         if (result.status === "exists") {
-          notify("That backup name already exists. Try again in a minute.", "error");
+          notify(
+            "That backup name already exists. Try again in a minute.",
+            "error",
+          );
           return;
         }
         notify("JSON export saved in Documents/ExpenseTracker/Backups.");
       })
       .catch((error: unknown) => {
-        notify(error instanceof Error ? error.message : "Could not save the JSON backup.", "error");
+        notify(
+          error instanceof Error
+            ? error.message
+            : "Could not save the JSON backup.",
+          "error",
+        );
       });
   };
 
@@ -264,10 +325,19 @@ export default function SettingScreen() {
           );
           return;
         }
-        settings.updateSettings({ automaticBackup: true, backupFolderUri: uri, lastBackupError: "" });
+        settings.updateSettings({
+          automaticBackup: true,
+          backupFolderUri: uri,
+          lastBackupError: "",
+        });
         notify("Automatic backup is on.");
       } catch (error) {
-        notify(error instanceof Error ? error.message : "Could not use the Documents folder.", "error");
+        notify(
+          error instanceof Error
+            ? error.message
+            : "Could not use the Documents folder.",
+          "error",
+        );
       }
       return;
     }
@@ -281,14 +351,23 @@ export default function SettingScreen() {
       return;
     }
     setBackupNote("");
-    void saveAutomaticBackup(settings.backupFolderUri, currentBackup(), stampedBackupName())
+    void saveAutomaticBackup(
+      settings.backupFolderUri,
+      currentBackup(),
+      stampedBackupName(),
+    )
       .then((result) => {
         if (result.status !== "written" && result.status !== "exists") return;
         markBackupSaved();
-        notify(result.status === "exists" ? "A backup from this minute is already saved." : "Backup saved.");
+        notify(
+          result.status === "exists"
+            ? "A backup from this minute is already saved."
+            : "Backup saved.",
+        );
       })
       .catch((error: unknown) => {
-        const message = error instanceof Error ? error.message : "Could not save the backup.";
+        const message =
+          error instanceof Error ? error.message : "Could not save the backup.";
         settings.updateSettings({ lastBackupError: message });
         setBackupNote(message);
         notify(message, "error");
@@ -310,18 +389,28 @@ export default function SettingScreen() {
     }
   };
 
-  const applyBackup = (backup: BackupData, currency: CurrencyCode | null) => {
+  const applyBackup = (backup: BackupData, nextCurrency: CurrencyCode | null) => {
     replaceTransactions(backup.transactions);
     replaceWallets(backup.wallets, backup.transfers);
     replaceBudget(backup.budget);
-    if (!currency) return;
+    if (!nextCurrency) return;
     settings.updateSettings({
-      currency,
-      ...(backup.settings.themePreference ? { themePreference: backup.settings.themePreference } : {}),
-      ...(backup.settings.accent !== undefined ? { accent: backup.settings.accent } : {}),
-      ...(backup.settings.dateFormat ? { dateFormat: backup.settings.dateFormat } : {}),
-      ...(backup.settings.decimals ? { decimals: backup.settings.decimals } : {}),
-      ...(backup.settings.groupDigits !== undefined ? { groupDigits: backup.settings.groupDigits } : {}),
+      currency: nextCurrency,
+      ...(backup.settings.themePreference
+        ? { themePreference: backup.settings.themePreference }
+        : {}),
+      ...(backup.settings.accent !== undefined
+        ? { accent: backup.settings.accent }
+        : {}),
+      ...(backup.settings.dateFormat
+        ? { dateFormat: backup.settings.dateFormat }
+        : {}),
+      ...(backup.settings.decimals
+        ? { decimals: backup.settings.decimals }
+        : {}),
+      ...(backup.settings.groupDigits !== undefined
+        ? { groupDigits: backup.settings.groupDigits }
+        : {}),
     });
     if (backup.profile) profile.updateProfile(backup.profile);
   };
@@ -333,15 +422,22 @@ export default function SettingScreen() {
     try {
       await writeRecoveryBackup(JSON.stringify(previous));
     } catch {
-      notify("Import stopped because the current data could not be backed up.", "error");
+      notify(
+        "Import stopped because the current data could not be backed up.",
+        "error",
+      );
       return;
     }
-    const next = mode === "merge" ? mergeBackup(previous, incoming).backup : incoming;
+    const next =
+      mode === "merge" ? mergeBackup(previous, incoming).backup : incoming;
     try {
       applyBackup(next, mode === "replace" ? next.settings.currency : null);
     } catch {
       applyBackup(previous, previous.settings.currency);
-      notify("Import failed and your previous records were put back.", "error");
+      notify(
+        "Import failed and your previous records were put back.",
+        "error",
+      );
       return;
     }
     setPendingImport(null);
@@ -371,7 +467,7 @@ export default function SettingScreen() {
     }
   };
 
-  const saveChanges = () => {
+  const saveChanges = useCallback(() => {
     if (!name.trim()) {
       setNameError("Enter your full name.");
       setEditor("name");
@@ -391,7 +487,8 @@ export default function SettingScreen() {
     const previousFirst = profile.name.trim().split(/\s+/)[0] ?? "";
     const nextFirst = trimmed.split(/\s+/)[0] ?? trimmed;
     const displayName =
-      !profile.displayName.trim() || profile.displayName.trim() === previousFirst
+      !profile.displayName.trim() ||
+      profile.displayName.trim() === previousFirst
         ? nextFirst
         : profile.displayName;
     profile.updateProfile({
@@ -401,7 +498,7 @@ export default function SettingScreen() {
     });
     settings.updateSettings({ currency });
     notify("Changes saved.");
-  };
+  }, [currency, email, name, notify, profile, settings]);
 
   const finishDelete = () => {
     clearAll();
@@ -422,12 +519,22 @@ export default function SettingScreen() {
   };
 
   const submitDeleteCode = async () => {
-    const digest = await Crypto.digestStringAsync(
-      Crypto.CryptoDigestAlgorithm.SHA256,
-      deleteCode.trim(),
-    );
-    if (digest !== DELETE_CODE_SHA256) {
-      setDeleteError("That code is not correct. Nothing was deleted.");
+    const trimmedCode = deleteCode.trim();
+    if (!trimmedCode) {
+      setDeleteError("Enter the confirmation code.");
+      return;
+    }
+    try {
+      const digest = await Crypto.digestStringAsync(
+        Crypto.CryptoDigestAlgorithm.SHA256,
+        trimmedCode,
+      );
+      if (digest !== DELETE_CODE_SHA256) {
+        setDeleteError("That code is not correct. Nothing was deleted.");
+        return;
+      }
+    } catch {
+      setDeleteError("Could not verify the code right now.");
       return;
     }
     Alert.alert(
@@ -440,6 +547,14 @@ export default function SettingScreen() {
     );
   };
 
+  const nextBackupLabel = !settings.automaticBackup
+    ? "Off"
+    : !settings.backupFolderUri
+      ? "Allow Documents once"
+      : backupDue(settings.lastBackupAt)
+        ? "Due now, while the app is open"
+        : `About ${backupWhen(nextBackupAt(settings.lastBackupAt).toISOString())}`;
+
   return (
     <View style={[styles.page, { backgroundColor: colors.bgApp }]}>
       <SafeAreaView edges={["left", "right"]} style={styles.safeArea}>
@@ -447,9 +562,14 @@ export default function SettingScreen() {
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.content}
         >
-          <ThemedText style={[styles.title, { color: colors.text }]}>
-            Settings
-          </ThemedText>
+          <View style={styles.headerBlock}>
+            <ThemedText style={[styles.title, { color: colors.text }]}>
+              Settings
+            </ThemedText>
+            <ThemedText style={[styles.subtitle, { color: colors.muted }]}>
+              Account, appearance, regional format, and backups
+            </ThemedText>
+          </View>
 
           <Section label="ACCOUNT SETTINGS">
             <AccountRow
@@ -477,12 +597,16 @@ export default function SettingScreen() {
               tone={colors.amber}
               label="PRIMARY CURRENCY"
               value={currencyLabel}
-              onPress={() => setEditor("currency")}
+              onPress={openCurrencyEditor}
             />
             <Pressable
               accessibilityRole="button"
               onPress={saveChanges}
-              style={[styles.save, { backgroundColor: colors.green }]}
+              style={({ pressed }) => [
+                styles.save,
+                { backgroundColor: colors.green },
+                pressed && styles.pressedStrong,
+              ]}
             >
               <SaveIcon color={colors.onAccent} />
               <ThemedText style={[styles.saveText, { color: colors.onAccent }]}>
@@ -492,10 +616,12 @@ export default function SettingScreen() {
           </Section>
 
           <Section label="APPEARANCE">
-            <ThemedText style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>
+            <ThemedText style={[styles.helper, { color: colors.muted }]}>
               Light and dark stay on the sun and moon button in the header.
             </ThemedText>
-            <ThemedText style={[styles.blockLabel, { color: colors.text }]}>Accent colour</ThemedText>
+            <ThemedText style={[styles.blockLabel, { color: colors.text }]}>
+              Accent colour
+            </ThemedText>
             <View style={styles.colors}>
               {ACCENT_CHOICES.map((color) => {
                 const selected = (settings.accent || colors.green) === color;
@@ -503,17 +629,20 @@ export default function SettingScreen() {
                   <Pressable
                     key={color}
                     accessibilityRole="button"
+                    accessibilityState={{ selected }}
                     accessibilityLabel={`Accent ${color}`}
                     onPress={() => {
                       setAccentDraft(color);
                       settings.updateSettings({ accent: color });
                     }}
-                    style={[
-                      styles.swatch,
-                      { backgroundColor: color },
-                      selected && { borderColor: colors.text },
+                    style={({ pressed }) => [
+                      styles.swatchRing,
+                      { borderColor: selected ? colors.text : "transparent" },
+                      pressed && styles.pressed,
                     ]}
-                  />
+                  >
+                    <View style={[styles.swatch, { backgroundColor: color }]} />
+                  </Pressable>
                 );
               })}
             </View>
@@ -535,28 +664,43 @@ export default function SettingScreen() {
                 settings.updateSettings({ accent: accentDraft });
                 notify("Accent colour saved.");
               }}
-              style={[styles.save, { backgroundColor: colors.accent }]}
+              style={({ pressed }) => [
+                styles.save,
+                { backgroundColor: colors.accent },
+                pressed && styles.pressedStrong,
+              ]}
             >
-              <ThemedText style={[styles.saveText, { color: colors.accentText }]}>Use this colour</ThemedText>
+              <ThemedText
+                style={[styles.saveText, { color: colors.accentText }]}
+              >
+                Use this colour
+              </ThemedText>
             </Pressable>
           </Section>
 
           <Section label="DISPLAY">
-            <ThemedText style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>
-              Hidden amounts use the same mask on the dashboard, reports, and wallets.
+            <ThemedText style={[styles.helper, { color: colors.muted }]}>
+              Hidden amounts use the same mask on the dashboard, reports, and
+              wallets.
             </ThemedText>
-            <View style={styles.exportRow}>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => profile.updateProfile({ hideBalances: !profile.hideBalances })}
-                style={[styles.save, { backgroundColor: colors.bgInner, flex: 1 }]}
-              >
-                <ThemedText style={[styles.saveText, { color: colors.text }]}>
-                  {profile.hideBalances ? "Show balances" : "Hide balances"}
-                </ThemedText>
-              </Pressable>
-            </View>
-            <ThemedText style={[styles.blockLabel, { color: colors.text }]}>Decimals</ThemedText>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() =>
+                profile.updateProfile({ hideBalances: !profile.hideBalances })
+              }
+              style={({ pressed }) => [
+                styles.save,
+                { backgroundColor: colors.bgInner, borderColor: colors.grid, borderWidth: 1 },
+                pressed && styles.pressed,
+              ]}
+            >
+              <ThemedText style={[styles.saveText, { color: colors.text }]}>
+                {profile.hideBalances ? "Show balances" : "Hide balances"}
+              </ThemedText>
+            </Pressable>
+            <ThemedText style={[styles.blockLabel, { color: colors.text }]}>
+              Decimals
+            </ThemedText>
             <View style={styles.choiceWrap}>
               {(
                 [
@@ -574,27 +718,33 @@ export default function SettingScreen() {
               ))}
             </View>
             <Choice
-              label={settings.groupDigits ? "Grouped numbers (1,234)" : "Plain numbers (1234)"}
+              label={
+                settings.groupDigits
+                  ? "Grouped numbers (1,234)"
+                  : "Plain numbers (1234)"
+              }
               selected={settings.groupDigits}
-              onPress={() => settings.updateSettings({ groupDigits: !settings.groupDigits })}
+              onPress={() =>
+                settings.updateSettings({ groupDigits: !settings.groupDigits })
+              }
             />
           </Section>
 
           <Section label="REGIONAL">
-            <ThemedText style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>
-              Currency changes how amounts are labelled. Existing amounts are not converted.
+            <ThemedText style={[styles.helper, { color: colors.muted }]}>
+              Currency changes how amounts are labelled. Existing amounts are
+              not converted.
             </ThemedText>
             <AccountRow
               icon="currency"
               tone={colors.amber}
               label="CURRENCY"
               value={currencyLabel}
-              onPress={() => {
-                setCurrencyQuery("");
-                setEditor("currency");
-              }}
+              onPress={openCurrencyEditor}
             />
-            <ThemedText style={[styles.blockLabel, { color: colors.text }]}>Date format</ThemedText>
+            <ThemedText style={[styles.blockLabel, { color: colors.text }]}>
+              Date format
+            </ThemedText>
             <View style={styles.choiceWrap}>
               {(
                 [
@@ -614,113 +764,197 @@ export default function SettingScreen() {
           </Section>
 
           <Section label="WALLETS AND TRANSACTIONS">
-            <ThemedText style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>
-              The default wallet is used for a new transaction. Older transactions keep their wallet.
+            <ThemedText style={[styles.helper, { color: colors.muted }]}>
+              The default wallet is used for a new transaction. Older
+              transactions keep their wallet.
             </ThemedText>
-            {wallets.filter((wallet) => !wallet.archived).length === 0 ? (
-              <ThemedText style={{ color: colors.muted }}>Add a wallet before choosing a default.</ThemedText>
+            {activeWallets.length === 0 ? (
+              <ThemedText style={{ color: colors.muted }}>
+                Add a wallet before choosing a default.
+              </ThemedText>
             ) : (
               <View style={styles.choiceWrap}>
-                {wallets
-                  .filter((wallet) => !wallet.archived)
-                  .map((wallet) => (
-                    <Choice
-                      key={wallet.id}
-                      label={wallet.name}
-                      selected={wallet.isDefault}
-                      onPress={() => {
-                        setDefaultWallet(wallet.id);
-                        notify(`${wallet.name} is the default wallet.`);
-                      }}
-                    />
-                  ))}
+                {activeWallets.map((wallet) => (
+                  <Choice
+                    key={wallet.id}
+                    label={wallet.name}
+                    selected={wallet.isDefault}
+                    onPress={() => {
+                      setDefaultWallet(wallet.id);
+                      notify(`${wallet.name} is the default wallet.`);
+                    }}
+                  />
+                ))}
               </View>
             )}
-            <ThemedText style={[styles.blockLabel, { color: colors.text }]}>Default type</ThemedText>
+            <ThemedText style={[styles.blockLabel, { color: colors.text }]}>
+              Default type
+            </ThemedText>
             <View style={styles.choiceWrap}>
               <Choice
                 label="Expense"
                 selected={profile.defaultTransactionType === "expense"}
-                onPress={() => profile.updateProfile({ defaultTransactionType: "expense" })}
+                onPress={() =>
+                  profile.updateProfile({ defaultTransactionType: "expense" })
+                }
               />
               <Choice
                 label="Income"
                 selected={profile.defaultTransactionType === "income"}
-                onPress={() => profile.updateProfile({ defaultTransactionType: "income" })}
+                onPress={() =>
+                  profile.updateProfile({ defaultTransactionType: "income" })
+                }
               />
             </View>
           </Section>
 
           <Section label="BACKUPS">
-            <ThemedText style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>
-              Files stay in Documents/ExpenseTracker/Backups. Android cannot open Documents until you allow it once. A new backup is due about every 12 hours. That time is an estimate: Android may wait until the app is open.
+            <ThemedText style={[styles.helper, { color: colors.muted }]}>
+              Files stay in Documents/ExpenseTracker/Backups. Android cannot
+              open Documents until you allow it once. A new backup is due about
+              every 12 hours. That time is an estimate: Android may wait until
+              the app is open.
             </ThemedText>
             <Pressable
               accessibilityRole="button"
               onPress={() => void enableAutomatic()}
-              style={[styles.save, { backgroundColor: settings.automaticBackup ? colors.accent : colors.bgInner }]}
+              style={({ pressed }) => [
+                styles.save,
+                {
+                  backgroundColor: settings.automaticBackup
+                    ? colors.accent
+                    : colors.bgInner,
+                  borderWidth: settings.automaticBackup ? 0 : 1,
+                  borderColor: colors.grid,
+                },
+                pressed && styles.pressed,
+              ]}
             >
               <ThemedText
-                style={[styles.saveText, { color: settings.automaticBackup ? colors.accentText : colors.text }]}
+                style={[
+                  styles.saveText,
+                  {
+                    color: settings.automaticBackup
+                      ? colors.accentText
+                      : colors.text,
+                  },
+                ]}
               >
-                {settings.automaticBackup ? "Automatic backup on" : "Automatic backup off"}
+                {settings.automaticBackup
+                  ? "Automatic backup on"
+                  : "Automatic backup off"}
               </ThemedText>
             </Pressable>
-            <ThemedText style={{ color: colors.text }}>
-              Destination: {settings.backupFolderUri ? "Documents/ExpenseTracker/Backups" : "Not set"}
-            </ThemedText>
-            <ThemedText style={{ color: colors.text }}>
-              Last successful backup: {settings.lastBackupAt ? backupWhen(settings.lastBackupAt) : "None"}
-            </ThemedText>
-            <ThemedText style={{ color: colors.text }}>
-              Next backup:{" "}
-              {!settings.automaticBackup
-                ? "Off"
-                : !settings.backupFolderUri
-                  ? "Allow Documents once"
-                  : backupDue(settings.lastBackupAt)
-                    ? "Due now, while the app is open"
-                    : `About ${backupWhen(nextBackupAt(settings.lastBackupAt).toISOString())}`}
-            </ThemedText>
-            <ThemedText style={{ color: settings.lastBackupError ? colors.red : colors.muted }}>
-              Status: {settings.lastBackupError || (settings.lastBackupAt ? "Saved" : "Not saved yet")}
-            </ThemedText>
+
+            <View
+              style={[
+                styles.infoCard,
+                { backgroundColor: colors.bgCard, borderColor: colors.grid },
+              ]}
+            >
+              <StatusRow
+                label="Destination"
+                value={
+                  settings.backupFolderUri
+                    ? "Documents/ExpenseTracker/Backups"
+                    : "Not set"
+                }
+              />
+              <View style={[styles.divider, { backgroundColor: colors.grid }]} />
+              <StatusRow
+                label="Last backup"
+                value={
+                  settings.lastBackupAt
+                    ? backupWhen(settings.lastBackupAt)
+                    : "None"
+                }
+              />
+              <View style={[styles.divider, { backgroundColor: colors.grid }]} />
+              <StatusRow label="Next backup" value={nextBackupLabel} />
+              <View style={[styles.divider, { backgroundColor: colors.grid }]} />
+              <StatusRow
+                label="Status"
+                value={
+                  settings.lastBackupError ||
+                  (settings.lastBackupAt ? "Saved" : "Not saved yet")
+                }
+                valueColor={
+                  settings.lastBackupError ? colors.red : colors.muted
+                }
+              />
+            </View>
+
             {!settings.backupFolderUri || settings.lastBackupError ? (
               <Pressable
                 accessibilityRole="button"
                 onPress={() => void chooseFolder()}
-                style={[styles.save, { backgroundColor: colors.blue }]}
+                style={({ pressed }) => [
+                  styles.save,
+                  { backgroundColor: colors.blue },
+                  pressed && styles.pressedStrong,
+                ]}
               >
-                <ThemedText style={[styles.saveText, { color: colors.onAccent }]}>
-                  {settings.backupFolderUri ? "Choose folder again" : "Allow Documents folder"}
+                <ThemedText
+                  style={[styles.saveText, { color: colors.onAccent }]}
+                >
+                  {settings.backupFolderUri
+                    ? "Choose folder again"
+                    : "Allow Documents folder"}
                 </ThemedText>
               </Pressable>
             ) : null}
+
             <View style={styles.exportRow}>
               <Pressable
                 accessibilityRole="button"
                 onPress={backupNow}
-                style={[styles.save, { backgroundColor: colors.green, flex: 1 }]}
+                style={({ pressed }) => [
+                  styles.save,
+                  { backgroundColor: colors.green, flex: 1 },
+                  pressed && styles.pressedStrong,
+                ]}
               >
-                <ThemedText style={[styles.saveText, { color: colors.onAccent }]}>Back up now</ThemedText>
+                <ThemedText
+                  style={[styles.saveText, { color: colors.onAccent }]}
+                >
+                  Back up now
+                </ThemedText>
               </Pressable>
               <Pressable
                 accessibilityRole="button"
                 onPress={() => void startImport()}
-                style={[styles.save, { backgroundColor: colors.bgInner, flex: 1 }]}
+                style={({ pressed }) => [
+                  styles.save,
+                  {
+                    backgroundColor: colors.bgInner,
+                    borderWidth: 1,
+                    borderColor: colors.grid,
+                    flex: 1,
+                  },
+                  pressed && styles.pressed,
+                ]}
               >
-                <ThemedText style={[styles.saveText, { color: colors.text }]}>Restore backup</ThemedText>
+                <ThemedText style={[styles.saveText, { color: colors.text }]}>
+                  Restore backup
+                </ThemedText>
               </Pressable>
             </View>
-            {backupNote ? <ThemedText style={{ color: colors.red }}>{backupNote}</ThemedText> : null}
+            {backupNote ? (
+              <ThemedText style={{ color: colors.red, fontSize: 13 }}>
+                {backupNote}
+              </ThemedText>
+            ) : null}
           </Section>
 
           <Section label="DATA CONTROL">
             <ThemedText style={[styles.blockLabel, { color: colors.text }]}>
               Export transactions
             </ThemedText>
-            <ThemedText style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>
-              On this phone, CSV files are saved in Documents/ExpenseTracker and manual JSON files are saved in Documents/ExpenseTracker/Backups. Automatic backups are separate files and are not replaced by these exports.
+            <ThemedText style={[styles.helper, { color: colors.muted }]}>
+              On this phone, CSV files are saved in Documents/ExpenseTracker and
+              manual JSON files are saved in Documents/ExpenseTracker/Backups.
+              Automatic backups are separate files and are not replaced by these
+              exports.
             </ThemedText>
             <View style={styles.exportRow}>
               <ExportButton
@@ -736,56 +970,112 @@ export default function SettingScreen() {
                 onPress={exportJson}
               />
             </View>
+
             <ThemedText style={[styles.blockLabel, { color: colors.text }]}>
               Import a JSON backup
             </ThemedText>
-            <ThemedText style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>
-              Choose an ExpenseTracker backup. You confirm whether it replaces your data or adds records that are not already saved. The current data is saved in the app documents folder first, and nothing is replaced until that file is written.
+            <ThemedText style={[styles.helper, { color: colors.muted }]}>
+              Choose an ExpenseTracker backup. You confirm whether it replaces
+              your data or adds records that are not already saved. The current
+              data is saved in the app documents folder first, and nothing is
+              replaced until that file is written.
             </ThemedText>
             <Pressable
               accessibilityRole="button"
               onPress={() => void startImport()}
-              style={[styles.save, { backgroundColor: colors.blue }]}
+              style={({ pressed }) => [
+                styles.save,
+                { backgroundColor: colors.blue },
+                pressed && styles.pressedStrong,
+              ]}
             >
               <ThemedText style={[styles.saveText, { color: colors.onAccent }]}>
                 Import data
               </ThemedText>
             </Pressable>
+
             {pendingImport ? (
-              <View style={{ gap: 8 }}>
+              <View
+                style={[
+                  styles.importPreview,
+                  { backgroundColor: colors.bgCard, borderColor: colors.blue },
+                ]}
+              >
                 <ThemedText style={{ color: colors.text, fontWeight: "700" }}>
-                  {pendingImport.transactions.length} transactions, {pendingImport.wallets.length} wallets, {pendingImport.budget.goals.length} goals
-                  {pendingImport.appVersion ? ` · version ${pendingImport.appVersion}` : ""}
+                  {pendingImport.transactions.length} transactions,{" "}
+                  {pendingImport.wallets.length} wallets,{" "}
+                  {pendingImport.budget.goals.length} goals
+                  {pendingImport.appVersion
+                    ? ` · version ${pendingImport.appVersion}`
+                    : ""}
                 </ThemedText>
                 <View style={styles.exportRow}>
                   <Pressable
                     accessibilityRole="button"
                     onPress={() => void applyImport("merge")}
-                    style={[styles.save, { backgroundColor: colors.green, flex: 1 }]}
+                    style={({ pressed }) => [
+                      styles.save,
+                      { backgroundColor: colors.green, flex: 1 },
+                      pressed && styles.pressedStrong,
+                    ]}
                   >
-                    <ThemedText style={[styles.saveText, { color: colors.onAccent }]}>Merge</ThemedText>
+                    <ThemedText
+                      style={[styles.saveText, { color: colors.onAccent }]}
+                    >
+                      Merge
+                    </ThemedText>
                   </Pressable>
                   <Pressable
                     accessibilityRole="button"
                     onPress={() => void applyImport("replace")}
-                    style={[styles.save, { backgroundColor: colors.red, flex: 1 }]}
+                    style={({ pressed }) => [
+                      styles.save,
+                      { backgroundColor: colors.red, flex: 1 },
+                      pressed && styles.pressedStrong,
+                    ]}
                   >
-                    <ThemedText style={[styles.saveText, { color: colors.onAccent }]}>Replace</ThemedText>
+                    <ThemedText
+                      style={[styles.saveText, { color: colors.onAccent }]}
+                    >
+                      Replace
+                    </ThemedText>
                   </Pressable>
                   <Pressable
                     accessibilityRole="button"
                     onPress={() => setPendingImport(null)}
-                    style={[styles.save, { backgroundColor: colors.bgInner, flex: 1 }]}
+                    style={({ pressed }) => [
+                      styles.save,
+                      {
+                        backgroundColor: colors.bgInner,
+                        borderWidth: 1,
+                        borderColor: colors.grid,
+                        flex: 1,
+                      },
+                      pressed && styles.pressed,
+                    ]}
                   >
-                    <ThemedText style={[styles.saveText, { color: colors.text }]}>Cancel</ThemedText>
+                    <ThemedText
+                      style={[styles.saveText, { color: colors.text }]}
+                    >
+                      Cancel
+                    </ThemedText>
                   </Pressable>
                 </View>
               </View>
             ) : null}
+
             <Pressable
               accessibilityRole="button"
               onPress={() => void restoreRecovery()}
-              style={[styles.save, { backgroundColor: colors.bgInner }]}
+              style={({ pressed }) => [
+                styles.save,
+                {
+                  backgroundColor: colors.bgInner,
+                  borderWidth: 1,
+                  borderColor: colors.grid,
+                },
+                pressed && styles.pressed,
+              ]}
             >
               <ThemedText style={[styles.saveText, { color: colors.text }]}>
                 Restore last backup
@@ -811,7 +1101,11 @@ export default function SettingScreen() {
                   setDeleteError("");
                   setDeleteOpen(true);
                 }}
-                style={[styles.delete, { borderColor: colors.red }]}
+                style={({ pressed }) => [
+                  styles.delete,
+                  { borderColor: colors.red },
+                  pressed && styles.pressed,
+                ]}
               >
                 <TrashIcon color={colors.red} />
                 <ThemedText style={{ color: colors.red, fontWeight: "700" }}>
@@ -820,15 +1114,44 @@ export default function SettingScreen() {
               </Pressable>
             </View>
           </Section>
+
+          <ThemedText style={[styles.versionText, { color: colors.muted }]}>
+            ExpenseTracker · v{version}
+          </ThemedText>
         </ScrollView>
-        <Modal visible={deleteOpen} transparent animationType="fade" onRequestClose={() => setDeleteOpen(false)}>
-          <View style={[styles.page, { backgroundColor: colors.overlay, justifyContent: "center", padding: 20 }]}>
-            <View style={{ backgroundColor: colors.bgCard, borderRadius: 16, padding: 16, gap: 12 }}>
-              <ThemedText style={[styles.title, { color: colors.text, fontSize: 22 }]}>
+
+        {/* Delete Account Confirmation Modal */}
+        <Modal
+          visible={deleteOpen}
+          transparent
+          statusBarTranslucent
+          animationType="fade"
+          onRequestClose={() => setDeleteOpen(false)}
+        >
+          <View
+            style={[
+              styles.modalBackdrop,
+              { backgroundColor: colors.overlay },
+            ]}
+          >
+            <View
+              style={[
+                styles.modalCard,
+                { backgroundColor: colors.bgCard, borderColor: colors.grid },
+              ]}
+            >
+              <ThemedText
+                style={[styles.title, { color: colors.text, fontSize: 22 }]}
+              >
                 Delete account
               </ThemedText>
-              <ThemedText style={{ color: colors.muted, lineHeight: 20 }}>
-                This deletes the data stored on this phone. The code only confirms that you meant to delete it. It is not a login, and there is no online account to check. Nothing is deleted if the code is wrong.
+              <ThemedText
+                style={{ color: colors.muted, lineHeight: 20, fontSize: 14 }}
+              >
+                This deletes the data stored on this phone. The code only
+                confirms that you meant to delete it. It is not a login, and
+                there is no online account to check. Nothing is deleted if the
+                code is wrong.
               </ThemedText>
               <TextField
                 value={deleteCode}
@@ -842,23 +1165,47 @@ export default function SettingScreen() {
                 accessibilityLabel="Confirmation code"
               />
               {deleteError ? (
-                <ThemedText style={{ color: colors.red }}>{deleteError}</ThemedText>
+                <ThemedText style={{ color: colors.red, fontSize: 13 }}>
+                  {deleteError}
+                </ThemedText>
               ) : null}
               <Pressable
                 accessibilityRole="button"
                 onPress={() => void submitDeleteCode()}
-                style={[styles.delete, { borderColor: colors.red }]}
+                style={({ pressed }) => [
+                  styles.delete,
+                  { borderColor: colors.red },
+                  pressed && styles.pressed,
+                ]}
               >
-                <ThemedText style={{ color: colors.red, fontWeight: "700" }}>Continue</ThemedText>
+                <ThemedText style={{ color: colors.red, fontWeight: "700" }}>
+                  Continue
+                </ThemedText>
               </Pressable>
-              <Pressable accessibilityRole="button" onPress={() => setDeleteOpen(false)}>
-                <ThemedText style={{ color: colors.muted, textAlign: "center" }}>Cancel</ThemedText>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setDeleteOpen(false)}
+                style={({ pressed }) => [
+                  styles.modalCancel,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <ThemedText
+                  style={{
+                    color: colors.muted,
+                    textAlign: "center",
+                    fontWeight: "600",
+                  }}
+                >
+                  Cancel
+                </ThemedText>
               </Pressable>
             </View>
           </View>
         </Modal>
       </SafeAreaView>
 
+      {/* Edit Name Sheet */}
       <FormSheet
         visible={editor === "name"}
         title="Full name"
@@ -891,7 +1238,11 @@ export default function SettingScreen() {
             }
             setEditor(null);
           }}
-          style={[styles.save, { backgroundColor: colors.green }]}
+          style={({ pressed }) => [
+            styles.save,
+            { backgroundColor: colors.green },
+            pressed && styles.pressedStrong,
+          ]}
         >
           <ThemedText style={[styles.saveText, { color: colors.onAccent }]}>
             Done
@@ -899,6 +1250,7 @@ export default function SettingScreen() {
         </Pressable>
       </FormSheet>
 
+      {/* Edit Email Sheet */}
       <FormSheet
         visible={editor === "email"}
         title="Email address"
@@ -927,7 +1279,11 @@ export default function SettingScreen() {
             }
             setEditor(null);
           }}
-          style={[styles.save, { backgroundColor: colors.green }]}
+          style={({ pressed }) => [
+            styles.save,
+            { backgroundColor: colors.green },
+            pressed && styles.pressedStrong,
+          ]}
         >
           <ThemedText style={[styles.saveText, { color: colors.onAccent }]}>
             Done
@@ -935,6 +1291,7 @@ export default function SettingScreen() {
         </Pressable>
       </FormSheet>
 
+      {/* Primary Currency Sheet */}
       <FormSheet
         visible={editor === "currency"}
         title="Primary currency"
@@ -947,11 +1304,7 @@ export default function SettingScreen() {
           autoCapitalize="none"
           accessibilityLabel="Search currencies"
         />
-        {CURRENCIES.filter((item) => {
-          const needle = currencyQuery.trim().toLowerCase();
-          if (!needle) return true;
-          return `${item.code} ${item.symbol} ${item.label}`.toLowerCase().includes(needle);
-        }).map((item) => (
+        {filteredCurrencies.map((item) => (
           <Choice
             key={item.code}
             label={item.label}
@@ -964,12 +1317,19 @@ export default function SettingScreen() {
           />
         ))}
       </FormSheet>
-
     </View>
   );
 }
 
-function Section({ label, children }: { label: string; children: ReactNode }) {
+// --- Memoized Subcomponents ---
+
+const Section = memo(function Section({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
   const colors = useAppColors();
   return (
     <View style={styles.section}>
@@ -979,9 +1339,34 @@ function Section({ label, children }: { label: string; children: ReactNode }) {
       {children}
     </View>
   );
-}
+});
 
-function AccountRow({
+const StatusRow = memo(function StatusRow({
+  label,
+  value,
+  valueColor,
+}: {
+  label: string;
+  value: string;
+  valueColor?: string;
+}) {
+  const colors = useAppColors();
+  return (
+    <View style={styles.statusRow}>
+      <ThemedText style={[styles.statusLabel, { color: colors.muted }]}>
+        {label}
+      </ThemedText>
+      <ThemedText
+        style={[styles.statusValue, { color: valueColor ?? colors.text }]}
+        numberOfLines={2}
+      >
+        {value}
+      </ThemedText>
+    </View>
+  );
+});
+
+const AccountRow = memo(function AccountRow({
   icon,
   tone,
   label,
@@ -1022,12 +1407,14 @@ function AccountRow({
           {value}
         </ThemedText>
       </View>
-      <ThemedText style={[styles.chevron, { color: colors.muted }]}>›</ThemedText>
+      <ThemedText style={[styles.chevron, { color: colors.muted }]}>
+        ›
+      </ThemedText>
     </Pressable>
   );
-}
+});
 
-function ExportButton({
+const ExportButton = memo(function ExportButton({
   title,
   icon,
   tone,
@@ -1064,9 +1451,9 @@ function ExportButton({
       <DownloadIcon color={colors.muted} />
     </Pressable>
   );
-}
+});
 
-function Choice({
+const Choice = memo(function Choice({
   label,
   selected,
   onPress,
@@ -1081,23 +1468,27 @@ function Choice({
       accessibilityRole="button"
       accessibilityState={{ selected }}
       onPress={onPress}
-      style={[
+      style={({ pressed }) => [
         styles.choice,
         {
           borderColor: selected ? colors.accent : colors.grid,
           backgroundColor: selected ? `${colors.accent}22` : colors.bgInner,
         },
+        pressed && styles.pressed,
       ]}
     >
       <ThemedText
-        style={{ color: selected ? colors.accent : colors.text, fontWeight: "700" }}
+        style={{
+          color: selected ? colors.accent : colors.text,
+          fontWeight: "700",
+        }}
       >
         {selected ? "✓ " : ""}
         {label}
       </ThemedText>
     </Pressable>
   );
-}
+});
 
 function RowIcon({
   name,
@@ -1128,7 +1519,10 @@ function RowIcon({
         </>
       ) : null}
       {name === "currency" ? (
-        <Path d="M12 3v18M16 7.5A3.5 3.5 0 0 0 12.5 6h-1A3.5 3.5 0 0 0 8 9.5 3.5 3.5 0 0 0 11.5 13h1A3.5 3.5 0 0 1 16 16.5 3.5 3.5 0 0 1 12.5 20h-1A3.5 3.5 0 0 1 8 16.5" {...stroke} />
+        <Path
+          d="M12 3v18M16 7.5A3.5 3.5 0 0 0 12.5 6h-1A3.5 3.5 0 0 0 8 9.5 3.5 3.5 0 0 0 11.5 13h1A3.5 3.5 0 0 1 16 16.5 3.5 3.5 0 0 1 12.5 20h-1A3.5 3.5 0 0 1 8 16.5"
+          {...stroke}
+        />
       ) : null}
     </Svg>
   );
@@ -1143,7 +1537,12 @@ function SheetIcon({ color }: { color: string }) {
         strokeWidth={1.8}
         strokeLinejoin="round"
       />
-      <Path d="M14 3v5h5M8 13h8M8 17h5" stroke={color} strokeWidth={1.8} strokeLinecap="round" />
+      <Path
+        d="M14 3v5h5M8 13h8M8 17h5"
+        stroke={color}
+        strokeWidth={1.8}
+        strokeLinecap="round"
+      />
     </Svg>
   );
 }
@@ -1185,7 +1584,12 @@ function SaveIcon({ color }: { color: string }) {
         strokeWidth={1.8}
         strokeLinejoin="round"
       />
-      <Path d="M8 4v5h7M8 20v-6h8v6" stroke={color} strokeWidth={1.8} strokeLinejoin="round" />
+      <Path
+        d="M8 4v5h7M8 20v-6h8v6"
+        stroke={color}
+        strokeWidth={1.8}
+        strokeLinejoin="round"
+      />
     </Svg>
   );
 }
@@ -1230,7 +1634,12 @@ const styles = StyleSheet.create({
     width: "100%",
     alignSelf: "center",
   },
+  pressed: { opacity: 0.72 },
+  pressedStrong: { opacity: 0.85 },
+  headerBlock: { gap: 4 },
   title: { fontSize: 28, fontWeight: "800" },
+  subtitle: { fontSize: 13, lineHeight: 18 },
+  helper: { fontSize: 13, lineHeight: 18 },
   section: { gap: 10 },
   sectionLabel: {
     fontSize: 12,
@@ -1269,6 +1678,33 @@ const styles = StyleSheet.create({
   },
   saveText: { fontSize: 16, fontWeight: "700" },
   blockLabel: { fontSize: 16, fontWeight: "700", marginTop: 4 },
+  infoCard: {
+    borderWidth: 1,
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    paddingVertical: 4,
+  },
+  statusRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+    paddingVertical: 10,
+  },
+  statusLabel: { fontSize: 13, fontWeight: "600" },
+  statusValue: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: "700",
+    textAlign: "right",
+  },
+  divider: { height: StyleSheet.hairlineWidth },
+  importPreview: {
+    borderWidth: 1,
+    borderRadius: 18,
+    padding: 14,
+    gap: 10,
+  },
   exportRow: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   exportButton: {
     flexGrow: 1,
@@ -1309,6 +1745,33 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   choiceWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  colors: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  swatch: { width: 32, height: 32, borderRadius: 16, borderWidth: 2, borderColor: "transparent" },
+  colors: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  swatchRing: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    borderWidth: 2,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  swatch: { width: 28, height: 28, borderRadius: 14 },
+  modalBackdrop: {
+    flex: 1,
+    justifyContent: "center",
+    padding: 20,
+  },
+  modalCard: {
+    borderWidth: 1,
+    borderRadius: 18,
+    padding: 18,
+    gap: 12,
+  },
+  modalCancel: {
+    paddingVertical: 8,
+  },
+  versionText: {
+    fontSize: 12,
+    textAlign: "center",
+    marginTop: 4,
+  },
 });

@@ -30,6 +30,7 @@ import { router, useLocalSearchParams, type Href } from "expo-router";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import {
   Clipboard,
+  Alert,
   FlatList,
   Modal,
   Pressable,
@@ -367,14 +368,24 @@ export default function TransactionScreen() {
 
   const deleteItem = useCallback(
     (tx: TransactionRecord) => {
+      const finish = () => {
+        if (tx.transferId) {
+          removeTransfer(tx.transferId);
+          showToast("Transfer deleted.", "success");
+        } else {
+          removeTransaction(tx.id);
+          showToast("Transaction deleted.", "success");
+        }
+        setSelected(null);
+      };
       if (tx.transferId) {
-        removeTransfer(tx.transferId);
-        showToast("Transfer deleted.", "success");
-      } else {
-        removeTransaction(tx.id);
-        showToast("Transaction deleted.", "success");
+        Alert.alert("Delete this transfer?", "Both wallets will be updated.", [
+          { text: "Cancel", style: "cancel" },
+          { text: "Delete", style: "destructive", onPress: finish },
+        ]);
+        return;
       }
-      setSelected(null);
+      finish();
     },
     [removeTransfer, removeTransaction, showToast],
   );
@@ -383,7 +394,7 @@ export default function TransactionScreen() {
     setSelected(null);
     if (tx.transferId) {
       router.push(
-        (tx.walletId ? `/wallet/${tx.walletId}` : "/wallet") as Href,
+        `/wallet?transfer=${encodeURIComponent(tx.transferId)}&t=${Date.now()}` as Href,
       );
       return;
     }
@@ -1173,7 +1184,7 @@ function TransactionSheet({
               ]}
             >
               <ThemedText style={[styles.editText, { color: colors.onAccent }]}>
-                {transfer ? "View wallet" : "Edit"}
+                {transfer ? "Edit transfer" : "Edit"}
               </ThemedText>
             </Pressable>
             <Pressable

@@ -290,7 +290,7 @@ export function buildPreviewData(today = todayISO()): PreviewData {
   if (onOrBefore(transferDate, today)) {
     transactions.push(
       tx({
-        title: "Transfer to Cash",
+        title: "Transfer from Everyday",
         category: "Transfer",
         type: "expense",
         amount: 200,
@@ -301,7 +301,7 @@ export function buildPreviewData(today = todayISO()): PreviewData {
         code: "WL",
       }),
       tx({
-        title: "Transfer from Everyday",
+        title: "Transfer to Cash",
         category: "Transfer",
         type: "income",
         amount: 200,

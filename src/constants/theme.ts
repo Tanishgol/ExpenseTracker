@@ -145,6 +145,16 @@ export function colorWithAlpha(color: string, alpha: number): string {
   if (color.startsWith("rgb(")) {
     return color.replace("rgb(", "rgba(").replace(")", `, ${alpha})`);
   }
+  if (color.startsWith("hsla(")) {
+    return color.replace(
+      /hsla\(([^)]+)\)/,
+      (_, inner: string) =>
+        `hsla(${inner.split(",").slice(0, 3).join(",")}, ${alpha})`,
+    );
+  }
+  if (color.startsWith("hsl(")) {
+    return color.replace("hsl(", "hsla(").replace(")", `, ${alpha})`);
+  }
   const hex = color.replace("#", "");
   const full =
     hex.length === 3

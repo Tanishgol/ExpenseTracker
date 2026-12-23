@@ -60,9 +60,9 @@ const TypeToggle = memo(function TypeToggle({
 }) {
   const colors = useAppColors();
   const [trackWidth, setTrackWidth] = useState(0);
-  const progress = useRef(
-    new Animated.Value(value === "income" ? 1 : 0),
-  ).current;
+  const [progress] = useState(
+    () => new Animated.Value(value === "income" ? 1 : 0),
+  );
 
   useEffect(() => {
     Animated.spring(progress, {
@@ -254,7 +254,7 @@ export default function AddTransactionScreen() {
   const [saving, setSaving] = useState(false);
 
   const formKey = editId ?? `new:${defaultTransactionType}`;
-  const appliedKeyRef = useRef<string | null>(null);
+  const [appliedKey, setAppliedKey] = useState<string | null>(null);
 
   const activeWallets = useMemo(
     () => wallets.filter((wallet) => !wallet.archived),
@@ -271,58 +271,10 @@ export default function AddTransactionScreen() {
     router.replace("/transaction" as Href);
   }, []);
 
-  useEffect(() => {
-    if (
-      !profileReady ||
-      !ready ||
-      !walletsReady ||
-      appliedKeyRef.current === formKey
-    ) {
-      return;
-    }
-
-    const fallbackWallet = defaultWalletId(wallets);
-
-    if (editId) {
-      const existing = transactions.find((tx) => tx.id === editId);
-      if (!existing) {
-        if (!reportedMissing.current) {
-          reportedMissing.current = true;
-          showToast("That transaction is no longer available.", "error");
-          goBack();
-        }
-        return;
-      }
-      if (existing.transferId) {
-        if (!reportedMissing.current) {
-          reportedMissing.current = true;
-          showToast("Transfers are changed from Wallets.", "error");
-          router.replace("/wallet" as Href);
-        }
-        return;
-      }
-
-      appliedKeyRef.current = formKey;
-      setType(existing.type);
-      setTitle(existing.title);
-      setCategory(existing.category);
-      setAmount(String(existing.amount));
-      setDate(existing.date);
-      setPayment(
-        existing.paymentMethod === "Cash" || existing.paymentMethod === "Bank"
-          ? existing.paymentMethod
-          : "Card",
-      );
-      setWalletId(
-        activeWallets.some((wallet) => wallet.id === existing.walletId)
-          ? existing.walletId ?? ""
-          : fallbackWallet,
-      );
-      setNote(existing.description);
-      setErrors({});
-    } else {
-      appliedKeyRef.current = formKey;
-      reportedMissing.current = false;
+  const fallbackWallet = defaultWalletId(wallets);
+  if (profileReady && ready && walletsReady && appliedKey !== formKey) {
+    if (!editId) {
+      setAppliedKey(formKey);
       setType(defaultTransactionType);
       setTitle("");
       setCategory("");
@@ -332,18 +284,55 @@ export default function AddTransactionScreen() {
       setWalletId(fallbackWallet);
       setNote("");
       setErrors({});
+    } else {
+      const existing = transactions.find((tx) => tx.id === editId);
+      if (existing && !existing.transferId) {
+        setAppliedKey(formKey);
+        setType(existing.type);
+        setTitle(existing.title);
+        setCategory(existing.category);
+        setAmount(String(existing.amount));
+        setDate(existing.date);
+        setPayment(
+          existing.paymentMethod === "Cash" || existing.paymentMethod === "Bank"
+            ? existing.paymentMethod
+            : "Card",
+        );
+        setWalletId(
+          activeWallets.some((wallet) => wallet.id === existing.walletId)
+            ? existing.walletId ?? ""
+            : fallbackWallet,
+        );
+        setNote(existing.description);
+        setErrors({});
+      }
     }
+  }
+
+  useEffect(() => {
+    if (!editId) {
+      reportedMissing.current = false;
+      return;
+    }
+    if (!profileReady || !ready || !walletsReady) return;
+    const existing = transactions.find((tx) => tx.id === editId);
+    if (existing && !existing.transferId) return;
+    if (reportedMissing.current) return;
+    reportedMissing.current = true;
+    if (!existing) {
+      showToast("That transaction is no longer available.", "error");
+      goBack();
+      return;
+    }
+    showToast("Transfers are changed from Wallets.", "error");
+    router.replace("/wallet" as Href);
   }, [
-    activeWallets,
-    defaultTransactionType,
     editId,
-    formKey,
     goBack,
     profileReady,
     ready,
     showToast,
     transactions,
-    wallets,
     walletsReady,
   ]);
 

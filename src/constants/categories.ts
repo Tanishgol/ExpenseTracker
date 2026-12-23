@@ -41,13 +41,13 @@ export const CATEGORY_COLORS: Record<string, string> = {
   Other: "#94A3B8",          // Gray
 
   // --- Income Categories ---
-  Salary: "#16A34A",
-  Freelance: "#16A34A",
-  Business: "#16A34A",
-  Investments: "#16A34A",
-  "Rental Income": "#16A34A",
-  Gifts: "#16A34A",
-  "Other Income": "#16A34A",
+  Salary: "#10B981",         // Emerald
+  Freelance: "#059669",      // Forest Green
+  Business: "#0EA5E9",       // Sky Blue
+  Investments: "#22C55E",    // Bright Green
+  "Rental Income": "#06B6D4",// Cyan
+  Gifts: "#F43F5E",          // Rose
+  "Other Income": "#84CC16", // Lime
 
   // --- System ---
   Transfer: "#3B82F6",
