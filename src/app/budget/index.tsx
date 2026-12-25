@@ -4,7 +4,8 @@ import { SavingGoalsSection } from "@/components/budget/SavingGoalsSection";
 import { ThemedText } from "@/components/common/themed-text";
 import { AppSpacing, BottomTabInset } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
-import { useEffect, useState } from "react";
+import { useTabScroll } from "@/hooks/tab-scroll";
+import { useEffect, useRef, useState } from "react";
 import {
   Animated,
   KeyboardAvoidingView,
@@ -13,6 +14,7 @@ import {
   ScrollView,
   StyleSheet,
   View,
+  type ScrollViewInstance,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -48,6 +50,11 @@ export default function BudgetScreen() {
     outputRange: [0, tabWidth, tabWidth * 2],
   });
 
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const tabScroll = useTabScroll("budget", () => {
+    scrollRef.current?.scrollTo({ y: 0, animated: true });
+  });
+
   return (
     <View style={[styles.page, { backgroundColor: colors.bgApp }]}>
       <SafeAreaView edges={["left", "right"]} style={styles.safeArea}>
@@ -56,9 +63,12 @@ export default function BudgetScreen() {
           behavior={Platform.OS === "ios" ? "padding" : undefined}
         >
           <ScrollView
+            ref={scrollRef}
             contentContainerStyle={styles.content}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
+            onScroll={tabScroll.onScroll}
+            scrollEventThrottle={tabScroll.scrollEventThrottle}
           >
             <View style={styles.heading}>
               <ThemedText style={[styles.title, { color: colors.text }]}>

@@ -10,7 +10,7 @@ import {
 
 import { STORAGE_KEYS } from "@/constants/storage";
 import { loadJson, saveJson } from "@/services/storage/persist";
-import { isSampleId } from "@/services/storage/legacy-sample";
+import { isPreviewId, isSampleId } from "@/services/storage/legacy-sample";
 import { useTransactions } from "@/store/transactions";
 import {
     WALLET_COLOR_CHOICES,
@@ -147,8 +147,14 @@ export function WalletProvider({ children }: { children: ReactNode }) {
             return transfer ? [transfer] : [];
           })
         : [];
-      setWallets(loadedWallets.filter((wallet) => !isSampleId(wallet.id)));
-      setTransfers(loadedTransfers.filter((transfer) => !isSampleId(transfer.id)));
+      setWallets(
+        loadedWallets.filter((wallet) => !isSampleId(wallet.id) && !isPreviewId(wallet.id)),
+      );
+      setTransfers(
+        loadedTransfers.filter(
+          (transfer) => !isSampleId(transfer.id) && !isPreviewId(transfer.id),
+        ),
+      );
       setReady(true);
     });
     return () => {
@@ -342,8 +348,16 @@ export function WalletProvider({ children }: { children: ReactNode }) {
         setTransfers([]);
       },
       replaceWallets: (nextWallets, nextTransfers) => {
-        setWallets(ensureDefault(nextWallets));
-        setTransfers(nextTransfers);
+        setWallets(
+          ensureDefault(
+            nextWallets.filter((wallet) => !isSampleId(wallet.id) && !isPreviewId(wallet.id)),
+          ),
+        );
+        setTransfers(
+          nextTransfers.filter(
+            (transfer) => !isSampleId(transfer.id) && !isPreviewId(transfer.id),
+          ),
+        );
       },
     };
   }, [ready, transactionsApi, transferReviewIds, transfers, wallets]);

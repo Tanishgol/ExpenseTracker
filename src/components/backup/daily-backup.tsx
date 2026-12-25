@@ -18,7 +18,7 @@ export function DailyBackup() {
   const running = useRef(false);
   const lastAttempt = useRef(0);
   const snapshot = useRef<BackupData | null>(null);
-  const { showToast } = useToast();
+  const toastApi = useToast();
   const settings = useSettings();
   const profile = useProfile();
   const { ready: transactionsReady, transactions } = useTransactions();
@@ -30,7 +30,7 @@ export function DailyBackup() {
   const lastBackupAt = settings.lastBackupAt;
   const ready = settings.ready && profile.ready && transactionsReady && walletsReady && budgetReady;
   const updateSettings = useRef(settings.updateSettings);
-  const toast = useRef(showToast);
+  const toast = useRef(toastApi);
 
   useEffect(() => {
     snapshot.current = snapshotBackup({
@@ -58,7 +58,7 @@ export function DailyBackup() {
       },
     });
     updateSettings.current = settings.updateSettings;
-    toast.current = showToast;
+    toast.current = toastApi;
   });
 
   useEffect(() => {
@@ -72,19 +72,35 @@ export function DailyBackup() {
       if (!data) return;
       running.current = true;
       lastAttempt.current = Date.now();
+      const toastId = toast.current.backup("Backing up your data...");
       try {
         const result = await saveAutomaticBackup(folder, data, stampedBackupName());
-        if (cancelled || (result.status !== "written" && result.status !== "exists")) return;
+        if (cancelled) {
+          toast.current.dismiss(toastId);
+          return;
+        }
+        if (result.status !== "written" && result.status !== "exists") {
+          toast.current.error("Backup failed. Please try again.", { id: toastId });
+          return;
+        }
         updateSettings.current({
           lastBackupAt: new Date().toISOString(),
           lastBackupOn: localDay(),
           lastBackupError: "",
         });
+        if (result.status === "exists") {
+          toast.current.info("A backup from this minute is already saved.", { id: toastId });
+        } else {
+          toast.current.success("Backup completed successfully.", { id: toastId });
+        }
       } catch (error) {
         const message = error instanceof Error ? error.message : "The backup could not be saved.";
         if (!cancelled) {
           updateSettings.current({ lastBackupError: message });
-          toast.current(message, "error");
+          if (__DEV__) console.warn(error);
+          toast.current.error("Backup failed. Please try again.", { id: toastId });
+        } else {
+          toast.current.dismiss(toastId);
         }
       } finally {
         running.current = false;

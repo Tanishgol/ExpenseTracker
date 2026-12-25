@@ -8,6 +8,7 @@ import { TransactionRow } from "@/components/ui/TransactionRow";
 import { AppSpacing, BottomTabInset } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
 import { useCurrency } from "@/hooks/use-currency";
+import { useTabScroll } from "@/hooks/tab-scroll";
 import { useMonthlyBudget } from "@/store/budget";
 import { useDisplayAmount, useProfile } from "@/store/profile";
 import { useTransactions } from "@/store/transactions";
@@ -15,7 +16,7 @@ import { useWallets } from "@/store/wallets";
 import { currentMonthKey, shiftMonthKey } from "@/utils/dates";
 import { summarizeWallets } from "@/utils/wallets";
 import { router, type Href } from "expo-router";
-import { memo, useCallback, useMemo, useState } from "react";
+import { memo, useCallback, useMemo, useRef, useState } from "react";
 import {
   Pressable,
   ScrollView,
@@ -23,6 +24,7 @@ import {
   useWindowDimensions,
   View,
   type LayoutChangeEvent,
+  type ScrollViewInstance,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Svg, { Circle, Path } from "react-native-svg";
@@ -206,6 +208,11 @@ export default function HomeScreen() {
     router.push(path);
   }, []);
 
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const tabScroll = useTabScroll("dashboard", () => {
+    scrollRef.current?.scrollTo({ y: 0, animated: true });
+  });
+
   return (
     <View
       style={[styles.page, { backgroundColor: colors.bgApp }]}
@@ -213,12 +220,15 @@ export default function HomeScreen() {
     >
       <SafeAreaView edges={["left", "right"]} style={styles.safeArea}>
         <ScrollView
+          ref={scrollRef}
           style={styles.scroll}
           contentContainerStyle={[
             styles.scrollContent,
             isWide && styles.scrollContentWide,
           ]}
           showsVerticalScrollIndicator={false}
+          onScroll={tabScroll.onScroll}
+          scrollEventThrottle={tabScroll.scrollEventThrottle}
         >
           {/* Header */}
           <View style={styles.welcomeBlock}>

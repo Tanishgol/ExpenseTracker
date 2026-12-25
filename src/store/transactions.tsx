@@ -8,7 +8,7 @@ import {
 } from "react";
 
 import { STORAGE_KEYS } from "@/constants/storage";
-import { isSampleId } from "@/services/storage/legacy-sample";
+import { isPreviewTransaction, isSampleId } from "@/services/storage/legacy-sample";
 import { loadJson, saveJson } from "@/services/storage/persist";
 import {
   appendTransaction,
@@ -91,7 +91,12 @@ export function TransactionsProvider({ children }: { children: ReactNode }) {
         const id = typeof row.id === "string" ? row.id : undefined;
         const recurringId = typeof row.recurringId === "string" ? row.recurringId : undefined;
         const transferId = typeof row.transferId === "string" ? row.transferId : undefined;
-        return !isSampleId(id) && !isSampleId(recurringId) && !isSampleId(transferId);
+        return (
+          !isSampleId(id) &&
+          !isSampleId(recurringId) &&
+          !isSampleId(transferId) &&
+          !isPreviewTransaction({ id, recurringId, transferId })
+        );
       });
       const migrated = migrateTransactions(eligible, () => Crypto.randomUUID());
       if (migrated.changed) {
@@ -177,7 +182,18 @@ export function TransactionsProvider({ children }: { children: ReactNode }) {
       },
       clearAll: () => setTransactions([]),
       replaceTransactions: (records) =>
-        setTransactions(migrateTransactions(records, () => Crypto.randomUUID()).records),
+        setTransactions(
+          migrateTransactions(
+            records.filter(
+              (tx) =>
+                !isSampleId(tx.id) &&
+                !isSampleId(tx.recurringId) &&
+                !isSampleId(tx.transferId) &&
+                !isPreviewTransaction(tx),
+            ),
+            () => Crypto.randomUUID(),
+          ).records,
+        ),
       totals: {
         income,
         expenses,

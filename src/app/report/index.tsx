@@ -9,6 +9,7 @@ import {
   getCategoryColor,
 } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
+import { useTabScroll } from "@/hooks/tab-scroll";
 import { useCurrency } from "@/hooks/use-currency";
 import { useMonthlyBudget } from "@/store/budget";
 import { useDisplayAmount } from "@/store/profile";
@@ -32,8 +33,14 @@ import {
   summarize,
   type ReportPeriodId,
 } from "@/utils/report";
-import { memo, useCallback, useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { memo, useCallback, useMemo, useRef, useState } from "react";
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+  type ScrollViewInstance,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Svg, { Circle } from "react-native-svg";
 
@@ -253,12 +260,20 @@ export default function ReportScreen() {
   const incomeChange = percentChange(current.income, previous.income);
   const expenseChange = percentChange(current.expenses, previous.expenses);
 
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const tabScroll = useTabScroll("report", () => {
+    scrollRef.current?.scrollTo({ y: 0, animated: true });
+  });
+
   return (
     <View style={[styles.page, { backgroundColor: colors.bgApp }]}>
       <SafeAreaView edges={["left", "right"]} style={styles.safeArea}>
         <ScrollView
+          ref={scrollRef}
           contentContainerStyle={styles.content}
           showsVerticalScrollIndicator={false}
+          onScroll={tabScroll.onScroll}
+          scrollEventThrottle={tabScroll.scrollEventThrottle}
         >
           <ThemedText style={[styles.title, { color: colors.text }]}>
             Reports

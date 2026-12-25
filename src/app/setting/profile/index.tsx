@@ -1,8 +1,10 @@
 import { PillButton, TextField } from "@/components/budget/shared";
 import { ThemedText } from "@/components/common/themed-text";
+import { PageHeader } from "@/components/layout/PageHeader";
 import { FormField } from "@/components/forms/FormField";
 import { FormSheet } from "@/components/forms/FormSheet";
 import { AppCard } from "@/components/ui/AppCard";
+import { useToast } from "@/components/ui/Toast";
 import { AppSpacing, BottomTabInset } from "@/constants/theme";
 import { useAppColors, useThemePreference } from "@/hooks/theme-preference";
 import { useCurrency } from "@/hooks/use-currency";
@@ -16,7 +18,7 @@ import {
   sanitizePhone,
 } from "@/utils/validation";
 import { router, type Href } from "expo-router";
-import { Fragment, memo, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, memo, useCallback, useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Switch, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
@@ -38,7 +40,6 @@ const EMPTY_DRAFT: Draft = {
   city: "",
 };
 const TRANSACTION_TYPES = ["expense", "income"] as const;
-const NOTICE_MS = 3000;
 
 function validate(draft: Draft): ProfileErrors {
   const errors: ProfileErrors = {};
@@ -63,6 +64,7 @@ export default function ProfileScreen() {
   const colors = useAppColors();
   const { format } = useCurrency();
   const { scheme, setScheme } = useThemePreference();
+  const toast = useToast();
   const profile = useProfile();
   const { totals, transactions } = useTransactions();
   const displayAmount = useDisplayAmount();
@@ -70,13 +72,6 @@ export default function ProfileScreen() {
   const [editorOpen, setEditorOpen] = useState(false);
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   const [errors, setErrors] = useState<ProfileErrors>({});
-  const [saved, setSaved] = useState(false);
-
-  useEffect(() => {
-    if (!saved) return;
-    const timer = setTimeout(() => setSaved(false), NOTICE_MS);
-    return () => clearTimeout(timer);
-  }, [saved]);
 
   const balance = useMemo(
     () => displayAmount(totals.balance, format),
@@ -117,7 +112,6 @@ export default function ProfileScreen() {
     const { name, displayName, email, phone, city } = profile;
     setDraft({ name, displayName, email, phone, city });
     setErrors({});
-    setSaved(false);
     setEditorOpen(true);
   }, [profile]);
 
@@ -143,8 +137,8 @@ export default function ProfileScreen() {
       city: draft.city.trim(),
     });
     setEditorOpen(false);
-    setSaved(true);
-  }, [draft, profile]);
+    toast.success("Profile saved.");
+  }, [draft, profile, toast]);
 
   const divider = (
     <View style={[styles.divider, { backgroundColor: colors.grid }]} />
@@ -158,31 +152,16 @@ export default function ProfileScreen() {
           contentContainerStyle={styles.content}
           showsVerticalScrollIndicator={false}
         >
-          <View style={styles.headerBlock}>
-            <ThemedText accessibilityRole="header" style={styles.title}>
-              Profile
-            </ThemedText>
-            <ThemedText style={[styles.subtitle, muted]}>
-              Your identity, privacy, and shortcuts
-            </ThemedText>
-          </View>
-
-          {saved ? (
-            <View
-              accessibilityLiveRegion="polite"
-              style={[
-                styles.notice,
-                {
-                  backgroundColor: colors.incomeTint,
-                  borderColor: colors.green,
-                },
-              ]}
-            >
-              <ThemedText style={[styles.strong, { color: colors.green }]}>
-                Profile updated.
-              </ThemedText>
-            </View>
-          ) : null}
+          <PageHeader
+            title="Profile"
+            subtitle="Your identity, privacy, and shortcuts"
+            titleStyle={styles.title}
+            subtitleStyle={[styles.subtitle, muted]}
+            onBack={() => {
+              if (router.canGoBack()) router.back();
+              else router.replace("/setting" as Href);
+            }}
+          />
 
           {/* Summary Hero */}
           <AppCard style={styles.summary}>
@@ -310,7 +289,7 @@ export default function ProfileScreen() {
               value={profile.hideBalances}
               onValueChange={(hideBalances) => {
                 profile.updateProfile({ hideBalances });
-                setSaved(false);
+                toast.success("Display preferences saved.");
               }}
             />
             {divider}
@@ -318,7 +297,10 @@ export default function ProfileScreen() {
               title="Dark mode"
               hint="Use a dark background across the app"
               value={scheme === "dark"}
-              onValueChange={(dark) => setScheme(dark ? "dark" : "light")}
+              onValueChange={(dark) => {
+                setScheme(dark ? "dark" : "light");
+                toast.success("Theme updated.");
+              }}
             />
             {divider}
             <View style={styles.typeBlock}>
@@ -350,9 +332,14 @@ export default function ProfileScreen() {
                       key={type}
                       accessibilityRole="radio"
                       accessibilityState={{ checked: selected }}
-                      onPress={() =>
-                        profile.updateProfile({ defaultTransactionType: type })
-                      }
+                      onPress={() => {
+                        if (profile.defaultTransactionType === type) {
+                          toast.info("No changes detected.");
+                          return;
+                        }
+                        profile.updateProfile({ defaultTransactionType: type });
+                        toast.success("Transaction preferences saved.");
+                      }}
                       style={({ pressed }) => [
                         styles.segmentItem,
                         selected && {
@@ -615,11 +602,8 @@ const styles = StyleSheet.create({
     paddingBottom: BottomTabInset + AppSpacing.s4,
     gap: 12,
   },
-  headerBlock: { gap: 2 },
   title: { fontSize: 28, lineHeight: 34, fontWeight: "800" },
   subtitle: { fontSize: 13, lineHeight: 18 },
-  notice: { borderWidth: 1, borderRadius: 12, padding: 12 },
-  strong: { fontWeight: "700" },
   summary: { padding: 16, gap: 14, borderRadius: 20 },
   identity: { flexDirection: "row", alignItems: "center", gap: 14 },
   avatarRing: {

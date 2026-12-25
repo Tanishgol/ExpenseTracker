@@ -1,75 +1,300 @@
 import { ThemedText } from "@/components/common/themed-text";
-import { AppSpacing, BottomTabInset } from "@/constants/theme";
+import { ToastIcon } from "@/components/ui/ToastIcon";
+import { AppSpacing } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
+import {
+  isDuplicateToast,
+  toastDuration,
+  type ToastItem,
+  type ToastKind,
+  type ToastOptions,
+} from "@/utils/toast";
 import {
   createContext,
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react";
-import { StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
+import Animated, {
+  runOnJS,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-export type ToastKind = "success" | "error";
-
-type ToastMessage = {
-  id: number;
-  kind: ToastKind;
-  message: string;
+type ToastApi = {
+  showToast: (message: string, kind?: "success" | "error") => void;
+  success: (title: string, options?: ToastOptions) => string;
+  error: (title: string, options?: ToastOptions) => string;
+  warning: (title: string, options?: ToastOptions) => string;
+  info: (title: string, options?: ToastOptions) => string;
+  pending: (title: string, options?: ToastOptions) => string;
+  loading: (title: string, options?: ToastOptions) => string;
+  backup: (title: string, options?: ToastOptions) => string;
+  restore: (title: string, options?: ToastOptions) => string;
+  dismiss: (id?: string) => void;
 };
 
-type ToastContextValue = {
-  showToast: (message: string, kind?: ToastKind) => void;
+const ToastContext = createContext<ToastApi | null>(null);
+
+let toastSeq = 0;
+let hosted: ToastApi | null = null;
+
+function nextId() {
+  toastSeq += 1;
+  return `toast-${toastSeq}`;
+}
+
+function bindToast(api: ToastApi | null) {
+  hosted = api;
+}
+
+export const toast: ToastApi = {
+  showToast: (message, kind) => hosted?.showToast(message, kind),
+  success: (title, options) => hosted?.success(title, options) ?? "",
+  error: (title, options) => hosted?.error(title, options) ?? "",
+  warning: (title, options) => hosted?.warning(title, options) ?? "",
+  info: (title, options) => hosted?.info(title, options) ?? "",
+  pending: (title, options) => hosted?.pending(title, options) ?? "",
+  loading: (title, options) => hosted?.loading(title, options) ?? "",
+  backup: (title, options) => hosted?.backup(title, options) ?? "",
+  restore: (title, options) => hosted?.restore(title, options) ?? "",
+  dismiss: (id) => hosted?.dismiss(id),
 };
-
-const TOAST_DURATION_MS = 3200;
-
-const ToastContext = createContext<ToastContextValue | null>(null);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const colors = useAppColors();
-  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const insets = useSafeAreaInsets();
+  const reduceMotion = useReducedMotion();
+  const [current, setCurrent] = useState<ToastItem | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  const queue = useRef<ToastItem[]>([]);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const currentRef = useRef<ToastItem | null>(null);
+  const skipEnter = useRef(false);
+  const motionSeq = useRef(0);
+  const translateY = useSharedValue(-24);
+  const opacity = useSharedValue(0);
 
-  const hide = useCallback(() => setToast(null), []);
-
-  const showToast = useCallback((message: string, kind: ToastKind = "success") => {
-    if (timer.current) clearTimeout(timer.current);
-    setToast({ id: Date.now(), kind, message });
-    timer.current = setTimeout(hide, TOAST_DURATION_MS);
-  }, [hide]);
-
-  useEffect(() => {
-    return () => {
-      if (timer.current) clearTimeout(timer.current);
-    };
+  const clearTimer = useCallback(() => {
+    if (timer.current) {
+      clearTimeout(timer.current);
+      timer.current = null;
+    }
   }, []);
 
-  const tone = toast?.kind === "error"
-    ? { bg: colors.redTint, border: colors.red, text: colors.red }
-    : { bg: colors.incomeTint, border: colors.green, text: colors.green };
+  const showNext = useCallback(() => {
+    const next = queue.current.shift() ?? null;
+    currentRef.current = next;
+    skipEnter.current = false;
+    setLeaving(false);
+    setCurrent(next);
+  }, []);
+
+  const hideCurrent = useCallback(() => {
+    clearTimer();
+    if (!currentRef.current) return;
+    setLeaving(true);
+  }, [clearTimer]);
+
+  const armTimer = useCallback(
+    (item: ToastItem) => {
+      clearTimer();
+      const duration = toastDuration(item.kind);
+      if (duration == null) return;
+      timer.current = setTimeout(hideCurrent, duration);
+    },
+    [clearTimer, hideCurrent],
+  );
+
+  const present = useCallback(
+    (item: ToastItem, animate = true) => {
+      currentRef.current = item;
+      skipEnter.current = !animate;
+      setLeaving(false);
+      setCurrent(item);
+      armTimer(item);
+    },
+    [armTimer],
+  );
+
+  const enqueue = useCallback(
+    (kind: ToastKind, title: string, options?: ToastOptions) => {
+      const id = options?.id || nextId();
+      const item: ToastItem = {
+        id,
+        kind,
+        title,
+        description: options?.description,
+      };
+      const visible = currentRef.current;
+      if (options?.id && visible?.id === options.id) {
+        present(item, false);
+        return id;
+      }
+      if (options?.id) {
+        const index = queue.current.findIndex((entry) => entry.id === options.id);
+        if (index >= 0) {
+          queue.current[index] = item;
+          return id;
+        }
+      }
+      if (isDuplicateToast(visible, item) || queue.current.some((entry) => isDuplicateToast(entry, item))) {
+        return visible?.id ?? id;
+      }
+      if (!visible) {
+        present(item);
+        return id;
+      }
+      if (queue.current.length >= 4) queue.current.shift();
+      queue.current.push(item);
+      return id;
+    },
+    [present],
+  );
+
+  const dismiss = useCallback(
+    (id?: string) => {
+      if (id && currentRef.current?.id !== id) {
+        queue.current = queue.current.filter((entry) => entry.id !== id);
+        return;
+      }
+      hideCurrent();
+    },
+    [hideCurrent],
+  );
+
+  const api = useMemo<ToastApi>(
+    () => ({
+      showToast: (message, kind = "success") => {
+        enqueue(kind, message);
+      },
+      success: (title, options) => enqueue("success", title, options),
+      error: (title, options) => enqueue("error", title, options),
+      warning: (title, options) => enqueue("warning", title, options),
+      info: (title, options) => enqueue("info", title, options),
+      pending: (title, options) => enqueue("pending", title, options),
+      loading: (title, options) => enqueue("loading", title, options),
+      backup: (title, options) => enqueue("backup", title, options),
+      restore: (title, options) => enqueue("restore", title, options),
+      dismiss,
+    }),
+    [dismiss, enqueue],
+  );
+
+  useEffect(() => {
+    bindToast(api);
+    return () => {
+      bindToast(null);
+      clearTimer();
+    };
+  }, [api, clearTimer]);
+
+  useEffect(() => {
+    if (!current) return;
+    if (leaving) {
+      const seq = motionSeq.current + 1;
+      motionSeq.current = seq;
+      const finish = () => {
+        if (motionSeq.current !== seq) return;
+        currentRef.current = null;
+        setCurrent(null);
+        showNext();
+      };
+      if (reduceMotion) {
+        finish();
+        return;
+      }
+      opacity.value = withTiming(0, { duration: 220 });
+      translateY.value = withTiming(-20, { duration: 220 }, (done) => {
+        if (done) runOnJS(finish)();
+      });
+      return;
+    }
+    motionSeq.current += 1;
+    if (skipEnter.current || reduceMotion) {
+      skipEnter.current = false;
+      opacity.value = 1;
+      translateY.value = 0;
+      return;
+    }
+    translateY.value = -24;
+    opacity.value = 0;
+    translateY.value = withTiming(0, { duration: 280 });
+    opacity.value = withTiming(1, { duration: 280 });
+  }, [current, leaving, opacity, reduceMotion, showNext, translateY]);
+
+  const tone = current
+    ? current.kind === "error"
+      ? colors.red
+      : current.kind === "warning" || current.kind === "pending"
+        ? colors.amber
+        : current.kind === "info"
+          ? colors.blue
+          : current.kind === "backup" ||
+              current.kind === "restore" ||
+              current.kind === "loading"
+            ? colors.accent
+            : colors.green
+    : colors.green;
+
+  const cardStyle = useAnimatedStyle(() => ({
+    opacity: opacity.value,
+    transform: [{ translateY: translateY.value }],
+  }));
 
   return (
-    <ToastContext.Provider value={{ showToast }}>
+    <ToastContext.Provider value={api}>
       <View style={styles.host}>
         {children}
-        {toast ? (
-          <View pointerEvents="none" style={styles.toast}>
-            <View
-              key={toast.id}
+        {current ? (
+          <View
+            pointerEvents="box-none"
+            style={[styles.overlay, { paddingTop: insets.top + 64 }]}
+          >
+            <Animated.View
               accessibilityRole="alert"
               accessibilityLiveRegion="polite"
               style={[
-                styles.box,
-                { backgroundColor: tone.bg, borderColor: tone.border },
+                styles.card,
+                cardStyle,
+                {
+                  backgroundColor: colors.bgCard,
+                  borderColor: colors.grid,
+                  shadowColor: colors.text,
+                },
               ]}
             >
-              <ThemedText style={{ color: tone.text, fontWeight: "700" }}>
-                {toast.message}
-              </ThemedText>
-            </View>
+              <ToastIcon key={`${current.id}-${current.kind}`} kind={current.kind} color={tone} />
+              <View style={styles.copy}>
+                <ThemedText style={[styles.title, { color: colors.text }]} numberOfLines={2}>
+                  {current.title}
+                </ThemedText>
+                {current.description ? (
+                  <ThemedText style={[styles.description, { color: colors.muted }]} numberOfLines={2}>
+                    {current.description}
+                  </ThemedText>
+                ) : null}
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Dismiss notification"
+                hitSlop={8}
+                onPress={() => dismiss(current.id)}
+                style={styles.dismiss}
+              >
+                <ThemedText style={{ color: colors.muted, fontSize: 18, lineHeight: 20 }}>
+                  ×
+                </ThemedText>
+              </Pressable>
+            </Animated.View>
           </View>
         ) : null}
       </View>
@@ -87,19 +312,40 @@ export function useToast() {
 
 const styles = StyleSheet.create({
   host: { flex: 1 },
-  toast: {
+  overlay: {
     position: "absolute",
-    left: AppSpacing.s4,
-    right: AppSpacing.s4,
-    bottom: BottomTabInset + AppSpacing.s3,
-    alignItems: "center",
+    top: 0,
+    left: 0,
+    right: 0,
+    paddingHorizontal: AppSpacing.s4,
+    zIndex: 100,
+    elevation: 100,
   },
-  box: {
+  card: {
+    minHeight: 56,
     borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 14,
+    borderRadius: 16,
     paddingVertical: 10,
+    paddingLeft: 12,
+    paddingRight: 8,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    shadowOpacity: 0.16,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 8,
     maxWidth: 720,
     width: "100%",
+    alignSelf: "center",
+  },
+  copy: { flex: 1, minWidth: 0, gap: 2 },
+  title: { fontSize: 14, fontWeight: "700" },
+  description: { fontSize: 12, lineHeight: 16 },
+  dismiss: {
+    width: 32,
+    height: 32,
+    alignItems: "center",
+    justifyContent: "center",
   },
 });

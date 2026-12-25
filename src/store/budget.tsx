@@ -14,8 +14,10 @@ import { EXPENSE_CATEGORIES } from "@/constants/categories";
 import { STORAGE_KEYS } from "@/constants/storage";
 import {
   isLegacyBudgetAmounts,
+  isPreviewId,
   isSampleId,
   isUntouchedLegacyBudget,
+  isUntouchedPreviewBudget,
   isUntouchedSampleBudget,
   withoutLegacyBudgetItems,
 } from "@/services/storage/legacy-sample";
@@ -171,7 +173,11 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
       if (cancelled) return;
       let next = emptyBudget();
       if (stored?.categoryLimits && stored.goals && stored.autocuts) {
-        if (!isUntouchedLegacyBudget(stored) && !isUntouchedSampleBudget(stored)) {
+        if (
+          !isUntouchedLegacyBudget(stored) &&
+          !isUntouchedSampleBudget(stored) &&
+          !isUntouchedPreviewBudget(stored)
+        ) {
           const cleaned = withoutLegacyBudgetItems(stored);
           const resetAmounts = isLegacyBudgetAmounts(stored);
           next = {
@@ -180,8 +186,12 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
               ? emptyLimits()
               : { ...emptyLimits(), ...cleaned.categoryLimits },
             monthPlans: cleaned.monthPlans ?? {},
-            goals: cleaned.goals.filter((goal) => !isSampleId(goal.id)),
-            autocuts: cleaned.autocuts.filter((cut) => !isSampleId(cut.id)),
+            goals: cleaned.goals.filter(
+              (goal) => !isSampleId(goal.id) && !isPreviewId(goal.id),
+            ),
+            autocuts: cleaned.autocuts.filter(
+              (cut) => !isSampleId(cut.id) && !isPreviewId(cut.id),
+            ),
           };
         }
       }
@@ -281,7 +291,20 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
           return writeMonthPlan(current, monthKey, plan);
         }),
       clearBudgetData: () => setState(emptyBudget()),
-      replaceBudget: (next) => setState(next),
+      replaceBudget: (next) =>
+        setState(
+          isUntouchedPreviewBudget(next) || isUntouchedSampleBudget(next)
+            ? emptyBudget()
+            : {
+                ...next,
+                goals: next.goals.filter(
+                  (goal) => !isSampleId(goal.id) && !isPreviewId(goal.id),
+                ),
+                autocuts: next.autocuts.filter(
+                  (cut) => !isSampleId(cut.id) && !isPreviewId(cut.id),
+                ),
+              },
+        ),
       addGoal: (input) =>
         setState((current) => ({
           ...current,

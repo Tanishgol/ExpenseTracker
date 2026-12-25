@@ -16,6 +16,7 @@ import {
   getCategoryColor,
 } from "@/constants/theme";
 import { useAppColors } from "@/hooks/theme-preference";
+import { useTabScroll } from "@/hooks/tab-scroll";
 import { useCurrency } from "@/hooks/use-currency";
 import { useTransactions } from "@/store/transactions";
 import { useWallets } from "@/store/wallets";
@@ -27,7 +28,7 @@ import {
   todayISO,
 } from "@/utils/dates";
 import { router, useLocalSearchParams, type Href } from "expo-router";
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Clipboard,
   Alert,
@@ -432,10 +433,16 @@ export default function TransactionScreen() {
       ? "No transactions yet."
       : "No transactions match these filters.";
 
+  const listRef = useRef<FlatList<ListRow>>(null);
+  const tabScroll = useTabScroll("transaction", () => {
+    listRef.current?.scrollToOffset({ offset: 0, animated: true });
+  });
+
   return (
     <View style={[styles.page, { backgroundColor: colors.bgApp }]}>
       <SafeAreaView edges={["left", "right"]} style={styles.safeArea}>
         <FlatList
+          ref={listRef}
           data={rows}
           keyExtractor={keyExtractor}
           renderItem={renderItem}
@@ -446,6 +453,8 @@ export default function TransactionScreen() {
           style={styles.flex}
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
+          onScroll={tabScroll.onScroll}
+          scrollEventThrottle={tabScroll.scrollEventThrottle}
           ListHeaderComponent={
             <View style={styles.group}>
               <View style={styles.header}>
@@ -1061,11 +1070,16 @@ function TransactionSheet({
   const colors = useAppColors();
   const insets = useSafeAreaInsets();
   const { showToast } = useToast();
-  const { wallets } = useWallets();
+  const { wallets, transfers } = useWallets();
   const formatAmount = useCurrency().format;
 
   const transfer = transaction ? isTransfer(transaction) : false;
   const income = transaction?.type === "income";
+  const transferRecord = transaction?.transferId
+    ? transfers.find((item) => item.id === transaction.transferId)
+    : undefined;
+  const walletName = (id?: string) =>
+    wallets.find((wallet) => wallet.id === id)?.name || "—";
   const amountColor = transfer
     ? colors.blue
     : income
@@ -1162,14 +1176,39 @@ function TransactionSheet({
             ) : null}
 
             <Detail label="Date" value={formatLongDate(transaction.date)} />
-            <Detail
-              label="Wallet"
-              value={
-                wallets.find((wallet) => wallet.id === transaction.walletId)
-                  ?.name || "—"
-              }
-            />
-            <Detail label="Payment" value={transaction.paymentMethod || "—"} />
+            {transfer ? (
+              <>
+                <Detail
+                  label="From Wallet"
+                  value={walletName(
+                    transferRecord?.fromWalletId ||
+                      (transaction.type === "expense"
+                        ? transaction.walletId
+                        : undefined),
+                  )}
+                />
+                <Detail
+                  label="To Wallet"
+                  value={walletName(
+                    transferRecord?.toWalletId ||
+                      (transaction.type === "income"
+                        ? transaction.walletId
+                        : undefined),
+                  )}
+                />
+              </>
+            ) : (
+              <>
+                <Detail
+                  label="Wallet"
+                  value={walletName(transaction.walletId)}
+                />
+                <Detail
+                  label="Payment"
+                  value={transaction.paymentMethod || "—"}
+                />
+              </>
+            )}
             <Detail
               label="Note"
               value={transaction.description.trim() || "—"}

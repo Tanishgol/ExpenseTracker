@@ -8,7 +8,10 @@ import {
 } from "react";
 
 import { STORAGE_KEYS } from "@/constants/storage";
-import { isLegacyProfileIdentity } from "@/services/storage/legacy-sample";
+import {
+  isLegacyProfileIdentity,
+  isPreviewProfileIdentity,
+} from "@/services/storage/legacy-sample";
 import { loadJson, saveJson } from "@/services/storage/persist";
 import type { TransactionType } from "@/types/transaction";
 
@@ -60,16 +63,19 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       const merged = { ...EMPTY_PROFILE, ...stored };
       const legacy = isLegacyProfileIdentity(merged);
       const sample = merged.name === "Sample User" && merged.email === "sample@example.com";
+      const preview = isPreviewProfileIdentity(merged);
       setProfile(
-        legacy || sample
+        legacy || sample || preview
           ? {
               ...merged,
               name: "",
               displayName: "",
               email: "",
-              phone: sample ? "" : merged.phone,
+              phone: sample || preview ? "" : merged.phone,
               city:
-                (legacy && merged.city === "Melbourne") || (sample && merged.city === "Sample City")
+                (legacy && merged.city === "Melbourne") ||
+                (sample && merged.city === "Sample City") ||
+                (preview && merged.city === "Melbourne")
                   ? ""
                   : merged.city,
             }

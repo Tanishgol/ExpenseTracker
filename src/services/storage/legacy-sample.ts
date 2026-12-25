@@ -87,6 +87,27 @@ export function isSampleId(id: string | undefined): boolean {
   return typeof id === "string" && id.startsWith("sample-");
 }
 
+const PREVIEW_TX_ID = /^a1000000-0000-4000-8000-\d{12}$/;
+
+export function isPreviewId(id: string | undefined): boolean {
+  return typeof id === "string" && (id.startsWith("preview-") || PREVIEW_TX_ID.test(id));
+}
+
+export function isPreviewTransaction(row: {
+  id?: string;
+  recurringId?: string;
+  transferId?: string;
+}): boolean {
+  return isPreviewId(row.id) || isPreviewId(row.recurringId) || isPreviewId(row.transferId);
+}
+
+export function isPreviewProfileIdentity(profile: {
+  name?: string;
+  email?: string;
+}): boolean {
+  return profile.name === "Alex Chen" && profile.email === "alex.chen@example.com";
+}
+
 const SAMPLE_BUDGET = 4200;
 const SAMPLE_LIMITS: Record<string, number> = {
   Food: 720,
@@ -119,6 +140,28 @@ export function isUntouchedSampleBudget(state: {
   const autocuts = state.autocuts ?? [];
   if (goals.length === 0 || !goals.every((goal) => isSampleId(goal.id))) return false;
   if (!autocuts.every((item) => isSampleId(item.id))) return false;
+  if (state.monthlyBudget !== SAMPLE_BUDGET || !sampleLimitsMatch(state.categoryLimits)) return false;
+  const plans = Object.values(state.monthPlans ?? {});
+  return (
+    plans.length > 0 &&
+    plans.every(
+      (plan) => plan.monthlyBudget === SAMPLE_BUDGET && sampleLimitsMatch(plan.categoryLimits),
+    )
+  );
+}
+
+/** The startup preview budget. A changed amount or a user-created goal is kept. */
+export function isUntouchedPreviewBudget(state: {
+  monthlyBudget?: number;
+  categoryLimits?: Record<string, number>;
+  monthPlans?: Record<string, { monthlyBudget?: number; categoryLimits?: Record<string, number> }>;
+  goals?: { id: string }[];
+  autocuts?: { id: string }[];
+}): boolean {
+  const goals = state.goals ?? [];
+  const autocuts = state.autocuts ?? [];
+  if (goals.length === 0 || !goals.every((goal) => isPreviewId(goal.id))) return false;
+  if (!autocuts.every((item) => isPreviewId(item.id))) return false;
   if (state.monthlyBudget !== SAMPLE_BUDGET || !sampleLimitsMatch(state.categoryLimits)) return false;
   const plans = Object.values(state.monthPlans ?? {});
   return (

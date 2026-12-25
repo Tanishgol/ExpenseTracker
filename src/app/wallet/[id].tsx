@@ -1,4 +1,5 @@
 import { ThemedText } from "@/components/common/themed-text";
+import { PageHeader } from "@/components/layout/PageHeader";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { useToast } from "@/components/ui/Toast";
 import { WalletIcon } from "@/components/wallet/WalletIcon";
@@ -60,7 +61,8 @@ export default function WalletDetailScreen() {
   );
 
   const handleBack = useCallback(() => {
-    router.back();
+    if (router.canGoBack()) router.back();
+    else router.replace("/wallet" as Href);
   }, []);
 
   const handleEditWallet = useCallback(() => {
@@ -133,20 +135,12 @@ export default function WalletDetailScreen() {
       <View style={[styles.page, { backgroundColor: colors.bgApp }]}>
         <SafeAreaView edges={["left", "right"]} style={styles.safe}>
           <View style={styles.content}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Back to wallets"
-              onPress={handleBack}
-              hitSlop={8}
-              style={({ pressed }) => [
-                styles.backBtn,
-                pressed && styles.pressed,
-              ]}
-            >
-              <ThemedText style={[styles.backText, { color: colors.green }]}>
-                ‹ Back
-              </ThemedText>
-            </Pressable>
+            <PageHeader
+              title="Wallet"
+              titleStyle={styles.pageTitle}
+              backLabel="Back to wallets"
+              onBack={handleBack}
+            />
             <View
               style={[
                 styles.emptyCard,
@@ -170,17 +164,12 @@ export default function WalletDetailScreen() {
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.content}
         >
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Back to wallets"
-            onPress={handleBack}
-            hitSlop={8}
-            style={({ pressed }) => [styles.backBtn, pressed && styles.pressed]}
-          >
-            <ThemedText style={[styles.backText, { color: colors.green }]}>
-              ‹ Wallets
-            </ThemedText>
-          </Pressable>
+          <PageHeader
+            title={wallet.name}
+            titleStyle={styles.pageTitle}
+            backLabel="Back to wallets"
+            onBack={handleBack}
+          />
 
           {/* Hero Card */}
           <View
@@ -469,8 +458,7 @@ const styles = StyleSheet.create({
   },
   pressed: { opacity: 0.7 },
   pressedStrong: { opacity: 0.85 },
-  backBtn: { alignSelf: "flex-start", paddingVertical: 4 },
-  backText: { fontSize: 15, fontWeight: "700" },
+  pageTitle: { fontSize: 22, fontWeight: "800" },
   hero: {
     borderWidth: 1,
     borderRadius: 22,

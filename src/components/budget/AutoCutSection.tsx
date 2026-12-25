@@ -1,6 +1,5 @@
 import {
   AmountField,
-  Notice,
   PillButton,
   TextField,
 } from "@/components/budget/shared";
@@ -10,6 +9,7 @@ import { FormField } from "@/components/forms/FormField";
 import { FormSheet } from "@/components/forms/FormSheet";
 import { SelectMenu } from "@/components/forms/SelectMenu";
 import { AppCard } from "@/components/ui/AppCard";
+import { useToast } from "@/components/ui/Toast";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { EXPENSE_CATEGORIES } from "@/constants/categories";
 import { useAppColors } from "@/hooks/theme-preference";
@@ -84,6 +84,7 @@ function dueText(row: Row) {
 
 export function AutoCutSection() {
   const colors = useAppColors();
+  const toast = useToast();
   const formatINR = useCurrency().format;
   const {
     autocuts,
@@ -96,10 +97,6 @@ export function AutoCutSection() {
   const { transactions } = useTransactions();
   const [today] = useState(todayISO);
 
-  const [notice, setNotice] = useState<{
-    kind: "success" | "error";
-    text: string;
-  } | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<Sort>("due");
 
@@ -187,7 +184,6 @@ export function AutoCutSection() {
     setActiveId(id);
     setMode("details");
     setConfirmDelete(false);
-    setNotice(null);
     setSheetOpen(true);
   }, []);
 
@@ -196,7 +192,6 @@ export function AutoCutSection() {
     setDraft(makeDraft());
     setErrors({});
     setMode("form");
-    setNotice(null);
     setSheetOpen(true);
   }, []);
 
@@ -246,15 +241,15 @@ export function AutoCutSection() {
     try {
       if (activeId) {
         updateAutocut(activeId, payload);
-        setNotice({ kind: "success", text: "AutoCut updated." });
+        toast.success("AutoCut updated.");
       } else {
         addAutocut(payload);
-        setNotice({ kind: "success", text: "AutoCut added." });
+        toast.success("AutoCut saved.");
       }
       setSheetOpen(false);
       await processDueAutocuts();
     } catch {
-      setNotice({ kind: "error", text: "Could not save this AutoCut." });
+      toast.error("Could not save this AutoCut.");
     } finally {
       setSaving(false);
     }
@@ -264,6 +259,7 @@ export function AutoCutSection() {
     draft,
     processDueAutocuts,
     saving,
+    toast,
     updateAutocut,
   ]);
 
@@ -272,21 +268,15 @@ export function AutoCutSection() {
     const wasActive = active.isActive;
     toggleAutocut(active.item.id);
     setSheetOpen(false);
-    setNotice({
-      kind: "success",
-      text: wasActive
-        ? `${active.item.title} paused.`
-        : `${active.item.title} resumed.`,
-    });
-  }, [active, toggleAutocut]);
+    toast.success(wasActive ? "AutoCut paused." : "AutoCut resumed.");
+  }, [active, toast, toggleAutocut]);
 
   const removeCut = useCallback(() => {
     if (!active) return;
-    const title = active.item.title;
     deleteAutocut(active.item.id);
     setSheetOpen(false);
-    setNotice({ kind: "success", text: `${title} deleted.` });
-  }, [active, deleteAutocut]);
+    toast.success("AutoCut deleted.");
+  }, [active, deleteAutocut, toast]);
 
   const sheetTitle =
     mode === "form"
@@ -297,8 +287,6 @@ export function AutoCutSection() {
 
   return (
     <View style={styles.wrap}>
-      {notice ? <Notice kind={notice.kind} text={notice.text} /> : null}
-
       {autocuts.length === 0 ? (
         <AppCard style={styles.emptyCard}>
           <ThemedText style={[styles.heading, { color: colors.text }]}>

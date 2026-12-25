@@ -1,6 +1,5 @@
 import {
   AmountField,
-  Notice,
   PillButton,
   StatusChip,
 } from "@/components/budget/shared";
@@ -9,6 +8,7 @@ import { FormField } from "@/components/forms/FormField";
 import { FormSheet } from "@/components/forms/FormSheet";
 import { KeyboardScrollView } from "@/components/forms/keyboard-scroll";
 import { AppCard } from "@/components/ui/AppCard";
+import { useToast } from "@/components/ui/Toast";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import {
@@ -78,6 +78,7 @@ const isUnused = (item: Category) => item.limit <= 0 && item.spent <= 0;
 
 export function MonthlyBudgetSection() {
   const colors = useAppColors();
+  const toast = useToast();
   const formatINR = useCurrency().format;
   const { setMonthlyBudget, setCategoryLimit, copyInheritedLimits } =
     useBudget();
@@ -85,10 +86,6 @@ export function MonthlyBudgetSection() {
   const [now] = useState(() => new Date());
   const month = useMonthlyBudget(monthKey);
 
-  const [notice, setNotice] = useState<{
-    kind: "success" | "error";
-    text: string;
-  } | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<Sort>("spend");
   const [showUnused, setShowUnused] = useState(false);
@@ -177,7 +174,6 @@ export function MonthlyBudgetSection() {
   const openBudget = () => {
     setBudgetDraft(String(month.monthlyBudget));
     setBudgetError("");
-    setNotice(null);
     setBudgetOpen(true);
   };
 
@@ -189,10 +185,7 @@ export function MonthlyBudgetSection() {
     }
     setMonthlyBudget(amount, monthKey);
     setBudgetOpen(false);
-    setNotice({
-      kind: "success",
-      text: `${formatMonthName(monthKey)} budget updated.`,
-    });
+    toast.success("Budget saved.");
   };
 
   const openCategory = (name: string, startEditing = false) => {
@@ -201,7 +194,6 @@ export function MonthlyBudgetSection() {
     setCategoryDraft(current && current.limit > 0 ? String(current.limit) : "");
     setCategoryError("");
     setEditing(startEditing);
-    setNotice(null);
     setSheetOpen(true);
   };
 
@@ -213,10 +205,7 @@ export function MonthlyBudgetSection() {
     }
     setCategoryLimit(categoryName, amount, monthKey);
     setSheetOpen(false);
-    setNotice({
-      kind: "success",
-      text: `${categoryName} limit updated for ${formatMonthName(monthKey)}.`,
-    });
+    toast.success("Budget updated.");
   };
 
   const openAll = () => {
@@ -226,7 +215,6 @@ export function MonthlyBudgetSection() {
     });
     setAllDrafts(drafts);
     setAllErrors({});
-    setNotice(null);
     setAllOpen(true);
   };
 
@@ -247,22 +235,14 @@ export function MonthlyBudgetSection() {
     if (Object.keys(errors).length > 0) return;
     updates.forEach((u) => setCategoryLimit(u.name, u.amount, monthKey));
     setAllOpen(false);
-    setNotice({
-      kind: "success",
-      text:
-        updates.length === 0
-          ? "No changes to save."
-          : `${updates.length} ${updates.length === 1 ? "limit" : "limits"} updated for ${formatMonthName(monthKey)}.`,
-    });
+    if (updates.length === 0) toast.info("No changes detected.");
+    else toast.success("Budget updated.");
   };
 
   const copyFromEarlier = () => {
     if (!month.inheritedFrom) return;
     copyInheritedLimits(monthKey);
-    setNotice({
-      kind: "success",
-      text: `Copied ${formatMonthName(month.inheritedFrom)}'s limits to ${formatMonthName(monthKey)}.`,
-    });
+    toast.success("Budget updated.");
   };
 
   return (
@@ -325,8 +305,6 @@ export function MonthlyBudgetSection() {
           />
         </View>
       ) : null}
-
-      {notice ? <Notice kind={notice.kind} text={notice.text} /> : null}
 
       {/* Hero: one number first */}
       <AppCard style={styles.hero}>

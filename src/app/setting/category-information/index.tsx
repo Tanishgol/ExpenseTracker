@@ -1,4 +1,5 @@
 import { ThemedText } from "@/components/common/themed-text";
+import { PageHeader } from "@/components/layout/PageHeader";
 import {
   KeyboardField,
   KeyboardScrollView,
@@ -155,14 +156,15 @@ export default function CategoryInformationScreen() {
           contentContainerStyle={styles.content}
           showsVerticalScrollIndicator={false}
         >
-          <View style={styles.heading}>
-            <ThemedText style={[styles.title, { color: colors.text }]}>
-              Expense Categories
-            </ThemedText>
-            <ThemedText style={[styles.subtitle, { color: colors.muted }]}>
-              Find where each expense belongs
-            </ThemedText>
-          </View>
+          <PageHeader
+            title="Expense Categories"
+            subtitle="Find where each expense belongs"
+            titleStyle={styles.title}
+            onBack={() => {
+              if (router.canGoBack()) router.back();
+              else router.replace("/setting" as Href);
+            }}
+          />
 
           {/* Summary */}
           <AppCard style={styles.hero}>
@@ -481,9 +483,7 @@ const styles = StyleSheet.create({
   },
   pressed: { opacity: 0.7 },
   pressedStrong: { opacity: 0.85 },
-  heading: { gap: 4 },
   title: { fontSize: 24, fontWeight: "700" },
-  subtitle: { fontSize: 13, lineHeight: 18 },
 
   hero: { padding: 16, gap: 4, borderRadius: 16 },
   caption: { fontSize: 12, fontWeight: "600" },

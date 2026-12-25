@@ -1,4 +1,5 @@
 import { ThemedText } from "@/components/common/themed-text";
+import { useToast } from "@/components/ui/Toast";
 import { useAppColors, useThemePreference } from "@/hooks/theme-preference";
 import { useCurrency } from "@/hooks/use-currency";
 import { useProfile } from "@/store/profile";
@@ -27,6 +28,7 @@ export function AppHeader() {
   const { symbol } = useCurrency();
   const { initials } = useProfile();
   const { scheme, setScheme } = useThemePreference();
+  const toast = useToast();
   const [menuOpen, setMenuOpen] = useState(false);
   const { width } = useWindowDimensions();
   const compact = width < 380;
@@ -63,7 +65,10 @@ export function AppHeader() {
               styles.toggleButton,
               { backgroundColor: colors.bgInner, borderColor: colors.grid, borderWidth: 1 },
             ]}
-            onPress={() => setScheme(scheme === "dark" ? "light" : "dark")}
+            onPress={() => {
+              setScheme(scheme === "dark" ? "light" : "dark");
+              toast.success("Theme updated.");
+            }}
             accessibilityRole="button"
             accessibilityLabel={scheme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
           >

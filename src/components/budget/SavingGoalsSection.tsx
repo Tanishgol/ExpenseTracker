@@ -1,6 +1,5 @@
 import {
   AmountField,
-  Notice,
   PillButton,
   TextField,
 } from "@/components/budget/shared";
@@ -9,6 +8,7 @@ import { DatePickerField } from "@/components/forms/DatePickerField";
 import { FormField } from "@/components/forms/FormField";
 import { FormSheet } from "@/components/forms/FormSheet";
 import { AppCard } from "@/components/ui/AppCard";
+import { useToast } from "@/components/ui/Toast";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { useAppColors } from "@/hooks/theme-preference";
 import { useCurrency } from "@/hooks/use-currency";
@@ -73,15 +73,12 @@ type Row = { goal: SavingGoal } & ReturnType<typeof describeGoal>;
 
 export function SavingGoalsSection() {
   const colors = useAppColors();
+  const toast = useToast();
   const formatINR = useCurrency().format;
   const { goals, addGoal, updateGoal, deleteGoal, addContribution } =
     useBudget();
   const [today] = useState(todayISO);
 
-  const [notice, setNotice] = useState<{
-    kind: "success" | "error";
-    text: string;
-  } | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<Sort>("deadline");
 
@@ -179,7 +176,6 @@ export function SavingGoalsSection() {
     setActiveId(id);
     setMode("details");
     setConfirmDelete(false);
-    setNotice(null);
     setSheetOpen(true);
   }, []);
 
@@ -188,7 +184,6 @@ export function SavingGoalsSection() {
     setContribAmount("");
     setContribError("");
     setMode("contribute");
-    setNotice(null);
     setSheetOpen(true);
   }, []);
 
@@ -197,7 +192,6 @@ export function SavingGoalsSection() {
     setDraft(makeDraft());
     setErrors({});
     setMode("form");
-    setNotice(null);
     setSheetOpen(true);
   }, []);
 
@@ -242,13 +236,13 @@ export function SavingGoalsSection() {
     };
     if (activeId) {
       updateGoal(activeId, payload);
-      setNotice({ kind: "success", text: "Goal updated." });
+      toast.success("Goal updated.");
     } else {
       addGoal(payload);
-      setNotice({ kind: "success", text: "Goal created." });
+      toast.success("Goal created.");
     }
     setSheetOpen(false);
-  }, [activeId, addGoal, draft, updateGoal]);
+  }, [activeId, addGoal, draft, toast, updateGoal]);
 
   const saveContribution = useCallback(() => {
     const amount = parseAmount(contribAmount);
@@ -260,21 +254,15 @@ export function SavingGoalsSection() {
     const reached =
       active.goal.savedAmount + amount >= active.goal.targetAmount;
     setSheetOpen(false);
-    setNotice({
-      kind: "success",
-      text: reached
-        ? `Goal reached! ${active.goal.name} is fully funded.`
-        : `${formatINR(amount)} added to ${active.goal.name}.`,
-    });
-  }, [active, addContribution, contribAmount, formatINR]);
+    toast.success(reached ? "Goal reached." : "Contribution saved.");
+  }, [active, addContribution, contribAmount, toast]);
 
   const removeGoal = useCallback(() => {
     if (!active) return;
-    const name = active.goal.name;
     deleteGoal(active.goal.id);
     setSheetOpen(false);
-    setNotice({ kind: "success", text: `${name} deleted.` });
-  }, [active, deleteGoal]);
+    toast.success("Goal deleted.");
+  }, [active, deleteGoal, toast]);
 
   const sheetTitle =
     mode === "form"
@@ -297,8 +285,6 @@ export function SavingGoalsSection() {
 
   return (
     <View style={styles.wrap}>
-      {notice ? <Notice kind={notice.kind} text={notice.text} /> : null}
-
       {goals.length === 0 ? (
         <AppCard style={styles.emptyCard}>
           <ThemedText style={[styles.heading, { color: colors.text }]}>

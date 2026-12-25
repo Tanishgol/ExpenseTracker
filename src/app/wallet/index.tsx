@@ -58,7 +58,8 @@ function parseOpening(value: string): number | null {
 export default function WalletsScreen() {
   const colors = useAppColors();
   const { format, code } = useCurrency();
-  const { showToast } = useToast();
+  const toast = useToast();
+  const { showToast } = toast;
   const { transactions } = useTransactions();
   const {
     wallets,
@@ -299,11 +300,16 @@ export default function WalletsScreen() {
       showToast(editingTransferId ? "Transfer updated." : "Transfer saved.");
     } catch (error) {
       transferSaveLock.current = false;
-      setTransferError(
+      const message =
         error instanceof Error
           ? error.message
-          : "Could not save this transfer.",
-      );
+          : "Could not save this transfer.";
+      setTransferError(message);
+      if (message.includes("higher than the source wallet balance")) {
+        toast.warning("Insufficient wallet balance.");
+      } else {
+        toast.error("Could not save this transfer.");
+      }
     } finally {
       setTransferSaving(false);
     }
@@ -312,6 +318,7 @@ export default function WalletsScreen() {
     editingTransferId,
     fromId,
     showToast,
+    toast,
     toId,
     transferAmount,
     transferDate,

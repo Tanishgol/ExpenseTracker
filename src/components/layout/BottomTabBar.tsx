@@ -1,6 +1,7 @@
 import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 import { router, type Href } from "expo-router";
+import { useRef } from "react";
 import {
   OverviewIcon,
   ReportIcon,
@@ -8,6 +9,7 @@ import {
   TransactionsIcon,
 } from "@/components/ui/TabIcons";
 import { useAppColors } from "@/hooks/theme-preference";
+import { isTabDoubleTap, scrollTabToTop } from "@/hooks/tab-scroll";
 
 function PlusIcon({ color }: { color: string }) {
   return (
@@ -84,6 +86,7 @@ export function BottomTabBar({
 }: BottomTabBarProps) {
   const colors = useAppColors();
   const activeName = state.routes[state.index]?.name ?? "";
+  const lastTap = useRef({ name: "", at: 0 });
 
   const goTo = (name: string, href: string) => {
     if (name === "add-transaction") {
@@ -96,6 +99,25 @@ export function BottomTabBar({
       return;
     }
     router.navigate(href as Href);
+  };
+
+  const onTabPress = (
+    name: string,
+    href: string,
+    isActive: boolean,
+    now: number,
+  ) => {
+    if (!isActive) {
+      lastTap.current = { name: "", at: 0 };
+      goTo(name, href);
+      return;
+    }
+    if (isTabDoubleTap(lastTap.current, name, now)) {
+      lastTap.current = { name: "", at: 0 };
+      scrollTabToTop(name);
+      return;
+    }
+    lastTap.current = { name, at: now };
   };
 
   return (
@@ -146,7 +168,16 @@ export function BottomTabBar({
             <TouchableOpacity
               key={tab.name}
               style={styles.item}
-              onPress={() => goTo(tab.name, tab.href)}
+              onPress={(event) =>
+                onTabPress(
+                  tab.name,
+                  tab.href,
+                  isActive,
+                  event.nativeEvent.timestamp ??
+                    (event as { timeStamp?: number }).timeStamp ??
+                    0,
+                )
+              }
               activeOpacity={0.7}
               accessibilityRole="tab"
               accessibilityState={{ selected: isActive }}

@@ -25,7 +25,14 @@ const {
   nextBackupAt,
   BACKUP_INTERVAL_MS,
 } = require(path.join(root, "src/utils/backup-files.ts"));
-const { isSampleId, isUntouchedSampleBudget } = require(path.join(root, "src/services/storage/legacy-sample.ts"));
+const {
+  isPreviewId,
+  isPreviewProfileIdentity,
+  isPreviewTransaction,
+  isSampleId,
+  isUntouchedPreviewBudget,
+  isUntouchedSampleBudget,
+} = require(path.join(root, "src/services/storage/legacy-sample.ts"));
 const { buildInsights, summarize, groupByCategory } = require(path.join(root, "src/utils/report.ts"));
 
 const wallet = {
@@ -180,5 +187,31 @@ const sampleBudget = {
 if (!isUntouchedSampleBudget(sampleBudget)) throw new Error("untouched sample budget was kept");
 if (isUntouchedSampleBudget({ ...sampleBudget, monthlyBudget: 1000, goals: [{ id: "goal-real" }] })) {
   throw new Error("a changed budget was treated as sample data");
+}
+if (!isPreviewId("preview-bank") || !isPreviewId("a1000000-0000-4000-8000-000000000001")) {
+  throw new Error("preview ids were not recognised");
+}
+if (isPreviewId("rent-2026") || isPreviewTransaction({ id: "b3c1e2d0-1111-4111-8111-111111111111" })) {
+  throw new Error("a user record was treated as preview data");
+}
+if (!isPreviewTransaction({ id: "user-tx", transferId: "preview-transfer-cash" })) {
+  throw new Error("preview transfer legs were not recognised");
+}
+if (!isPreviewProfileIdentity({ name: "Alex Chen", email: "alex.chen@example.com" })) {
+  throw new Error("preview profile was not recognised");
+}
+if (isPreviewProfileIdentity({ name: "Alex Chen", email: "alex@example.com" })) {
+  throw new Error("a user profile was treated as preview data");
+}
+const previewBudget = {
+  monthlyBudget: 4200,
+  categoryLimits: sampleLimits,
+  monthPlans: { "2026-01": { monthlyBudget: 4200, categoryLimits: sampleLimits } },
+  goals: [{ id: "preview-goal-emergency" }],
+  autocuts: [{ id: "preview-cut-rent" }],
+};
+if (!isUntouchedPreviewBudget(previewBudget)) throw new Error("untouched preview budget was kept");
+if (isUntouchedPreviewBudget({ ...previewBudget, monthlyBudget: 1000, goals: [{ id: "goal-real" }] })) {
+  throw new Error("a changed budget was treated as preview data");
 }
 console.log("backup and insights ok");
